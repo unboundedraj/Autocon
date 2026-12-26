@@ -1,0 +1,154 @@
+@import "tailwindcss";
+
+/*
+ * Creative theme (typeui.sh/design-skills/creative)
+ * Playful, character-driven, expressive type, bold graphics.
+ * Tokens are additive: existing pages keep Tailwind defaults.
+ */
+@theme {
+  /* Fonts */
+  --font-display: "Bangers", "Impact", system-ui, sans-serif;
+  --font-body: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Color tokens */
+  --color-primary: #3b82f6;
+  --color-secondary: #8b5cf6;
+  --color-success: #16a34a;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
+  --color-surface: #ffffff;
+  --color-ink: #111827;
+  --color-muted: #4b5563;
+  --color-paper: #fff8ec;
+
+  /* Type scale 12/14/16/20/24/32 — 12/14/16 = Tailwind xs/sm/base;
+     upper steps get their own names so legacy pages keep default sizes */
+  --text-t20: 20px;
+  --text-t24: 24px;
+  --text-t32: 32px;
+
+  /* Hard comic shadows */
+  --shadow-pop-sm: 3px 3px 0 0 #111827;
+  --shadow-pop: 6px 6px 0 0 #111827;
+  --shadow-pop-lg: 10px 10px 0 0 #111827;
+
+  --animate-marquee: marquee 28s linear infinite;
+  --animate-wiggle: wiggle 3.5s ease-in-out infinite;
+  --animate-pop-in: pop-in 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+
+  @keyframes marquee {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+  @keyframes wiggle {
+    0%, 100% { transform: rotate(-3deg); }
+    50% { transform: rotate(3deg); }
+  }
+  @keyframes pop-in {
+    from { opacity: 0; transform: translateY(16px) scale(0.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+}
+
+@layer components {
+  /* Scoped theme root: apply to pages that have adopted the Creative theme */
+  .theme-creative {
+    font-family: var(--font-body);
+    color: var(--color-ink);
+    background-color: var(--color-paper);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .theme-creative :where(h1, h2, h3, h4) {
+    font-family: var(--font-display);
+    letter-spacing: 0.02em;
+    line-height: 0.95;
+  }
+
+  /* Visible keyboard focus (WCAG 2.2 AA) */
+  .theme-creative :focus-visible {
+    outline: 3px solid var(--color-ink);
+    outline-offset: 3px;
+    box-shadow: 0 0 0 6px var(--color-warning);
+    border-radius: 6px;
+  }
+
+  .halftone {
+    background-image: radial-gradient(var(--color-ink) 1.2px, transparent 1.3px);
+    background-size: 14px 14px;
+  }
+
+  /* Button: anatomy = border 3px ink + hard shadow; states explicit */
+  .btn-pop {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 12px 24px;
+    font-family: var(--font-display);
+    font-size: var(--text-t24);
+    letter-spacing: 0.04em;
+    line-height: 1;
+    color: var(--color-ink);
+    border: 3px solid var(--color-ink);
+    border-radius: 12px;
+    box-shadow: var(--shadow-pop);
+    transition: transform 120ms ease, box-shadow 120ms ease;
+  }
+  .btn-pop:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 8px 8px 0 0 var(--color-ink);
+  }
+  .btn-pop:active {
+    transform: translate(4px, 4px);
+    box-shadow: 2px 2px 0 0 var(--color-ink);
+  }
+  .btn-pop:disabled,
+  .btn-pop[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: var(--shadow-pop-sm);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@layer components {
+  /* Round icon button over the camera preview */
+  .cam-btn {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 9999px;
+    border: 2px solid var(--color-ink);
+    background: rgb(255 255 255 / 0.88);
+    color: var(--color-ink);
+    box-shadow: var(--shadow-pop-sm);
+    transition: transform 120ms ease;
+  }
+  .cam-btn:hover { transform: translate(-1px, -1px); }
+  .cam-btn:active { transform: translate(2px, 2px); box-shadow: none; }
+  .cam-btn[aria-pressed="true"] { background: var(--color-warning); }
+  .cam-btn:disabled { opacity: 0.5; }
+
+  .cam-btn-light {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 9999px;
+    border: 3px solid var(--color-ink);
+    background: var(--color-surface);
+  }
+
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+}

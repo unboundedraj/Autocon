@@ -1,0 +1,975 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  ArrowLeft,
+  Camera,
+  Download,
+  Flashlight,
+  FlashlightOff,
+  Grid3x3,
+  ImagePlus,
+  Images,
+  Loader2,
+  RefreshCw,
+  Share2,
+  ShieldCheck,
+  SwitchCamera,
+  Timer,
+  Trash2,
+  Type,
+  Video,
+  X,
+} from "lucide-react";
+import { LensCamRenderer, type RendererStatus, type Selection } from "../../engines/camera/renderer";
+import { DEFAULT_LENS, LENSES, LENSES_BY_ID } from "../../engines/camera/lenses";
+import { FILTERS, FILTERS_BY_ID } from "../../engines/camera/filters";
+import { BACKGROUNDS, BACKGROUNDS_BY_ID } from "../../engines/camera/backgrounds";
+import {
+  canRecordVideo,
+  canShareFile,
+  ClipRecorder,
+  fileNameFor,
+  makeCapture,
+  shareCapture,
+  takePhoto,
+  type Capture,
+} from "../../engines/camera/capture";
+
+type CamState = "idle" | "starting" | "live" | "denied" | "unsupported" | "error";
+type Tab = "lenses" | "filters" | "backgrounds";
+type Item = { id: string; name: string; visual: { emoji?: string; swatch?: string } };
+
+const MAX_CLIP_SECONDS = 60;
+const LONG_PRESS_MS = 350;
+const MAX_LONG_SIDE = 1280;
+
+const hasWebGL2 = () => {
+  try {
+    return !!document.createElement("canvas").getContext("webgl2");
+  } catch {
+    return false;
+  }
+};
+const NO_WEBGL = "Your browser or device doesn't support WebGL2, which Lens Cam needs for live effects.";
+
+const ITEMS: Record<Tab, Item[]> = {
+  lenses: LENSES.map((l) => ({ id: l.id, name: l.name, visual: { emoji: l.emoji, swatch: l.swatch } })),
+  filters: FILTERS.map((f) => ({ id: f.id, name: f.name, visual: { swatch: f.swatch } })),
+  backgrounds: BACKGROUNDS.map((b) => ({ id: b.id, name: b.name, visual: { swatch: b.swatch } })),
+};
+
+const TAB_KEY: Record<Tab, keyof Pick<Selection, "lens" | "filter" | "background">> = {
+  lenses: "lens",
+  filters: "filter",
+  backgrounds: "background",
+};
+
+export default function LensCam() {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const rendererRef = useRef<LensCamRenderer | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const audioRef = useRef<MediaStream | null>(null);
+  const recorderRef = useRef(new ClipRecorder());
+  const fileRef = useRef<HTMLInputElement>(null);
+  const reviewRef = useRef<HTMLDialogElement>(null);
+  const rollRef = useRef<HTMLDialogElement>(null);
+  const captionRef = useRef<HTMLDialogElement>(null);
+  const pressTimer = useRef<number | null>(null);
+  const suppressClick = useRef(false);
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+
+  const [cam, setCam] = useState<CamState>(() => (hasWebGL2() ? "idle" : "error"));
+  const [camError, setCamError] = useState(() => (hasWebGL2() ? "" : NO_WEBGL));
+  const [facing, setFacing] = useState<"user" | "environment">("user");
+  const [hasMultipleCams, setHasMultipleCams] = useState(false);
+  const [torch, setTorch] = useState<boolean | null>(null); // null = unsupported
+  const [sel, setSel] = useState<Selection>({
+    lens: DEFAULT_LENS, filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true,
+  });
+  const [tab, setTab] = useState<Tab>("lenses");
+  const [mode, setMode] = useState<"photo" | "video">("photo");
+  const [timer, setTimer] = useState<0 | 3 | 10>(0);
+  const [countdown, setCountdown] = useState(0);
+  const [grid, setGrid] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [flash, setFlash] = useState(false);
+  const [toast, setToast] = useState("");
+  const [notice, setNotice] = useState("");
+  const [status, setStatus] = useState<RendererStatus>({ face: "idle", segmentation: "idle", effects3d: "idle", faces: 0, shielded: false });
+  const [captures, setCaptures] = useState<Capture[]>([]);
+  const [review, setReview] = useState<Capture | null>(null);
+  const [captionDraft, setCaptionDraft] = useState("");
+  const [hasBgImage, setHasBgImage] = useState(false);
+
+  const videoSupported = useMemo(() => canRecordVideo(), []);
+
+  // ---------------------------------------------------------------- camera
+
+  const stopStream = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+  };
+
+  const startCamera = useCallback(async (face: "user" | "environment") => {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setCam("unsupported");
+      return;
+    }
+    if (!rendererRef.current) {
+      setCamError(NO_WEBGL);
+      setCam("error");
+      return;
+    }
+    setCam("starting");
+    stopStream();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: face, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+      });
+      streamRef.current = stream;
+      const video = videoRef.current!;
+      video.srcObject = stream;
+      await video.play();
+
+      const track = stream.getVideoTracks()[0];
+      const caps = (track.getCapabilities?.() ?? {}) as MediaTrackCapabilities & { torch?: boolean };
+      setTorch(caps.torch ? false : null);
+      const settingsFacing = track.getSettings().facingMode;
+      const mirrored = (settingsFacing ?? face) !== "environment";
+      if (rendererRef.current) rendererRef.current.mirror = mirrored;
+
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      setHasMultipleCams(devices.filter((d) => d.kind === "videoinput").length > 1);
+      setCam("live");
+    } catch (e) {
+      const err = e as DOMException;
+      if (err.name === "NotAllowedError" || err.name === "SecurityError") setCam("denied");
+      else {
+        setCamError(
+          err.name === "NotFoundError" ? "No camera was found on this device." :
+          err.name === "NotReadableError" ? "The camera is in use by another app. Close it and try again." :
+          err.message || "The camera could not be started.",
+        );
+        setCam("error");
+      }
+    }
+  }, []);
+
+  // Renderer lifecycle
+  useEffect(() => {
+    const canvas = canvasRef.current!;
+    let r: LensCamRenderer;
+    try {
+      r = new LensCamRenderer(canvas);
+    } catch (e) {
+      console.error(e); // surfaced when the user taps "Turn on camera"
+      return;
+    }
+    r.onStatus = setStatus;
+    rendererRef.current = r;
+    return () => {
+      r.dispose();
+      rendererRef.current = null;
+      stopStream();
+      audioRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  // Revoke capture URLs on unmount.
+  const capturesRef = useRef(captures);
+  useEffect(() => {
+    capturesRef.current = captures;
+  }, [captures]);
+  useEffect(() => () => capturesRef.current.forEach((c) => URL.revokeObjectURL(c.url)), []);
+
+  // Canvas size follows the stage (device pixels, capped for performance).
+  useEffect(() => {
+    const stage = stageRef.current!;
+    const ro = new ResizeObserver(() => {
+      const r = rendererRef.current;
+      if (!r) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let w = stage.clientWidth * dpr, h = stage.clientHeight * dpr;
+      const k = Math.min(1, MAX_LONG_SIDE / Math.max(w, h));
+      w *= k;
+      h *= k;
+      r.resize(w, h);
+    });
+    ro.observe(stage);
+    return () => ro.disconnect();
+  }, []);
+
+  // Render loop
+  useEffect(() => {
+    if (cam !== "live") return;
+    let raf = 0;
+    const loop = (now: number) => {
+      const r = rendererRef.current, v = videoRef.current;
+      if (r && v) {
+        try {
+          r.render(v, now);
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [cam]);
+
+  // Push selection into the renderer
+  useEffect(() => {
+    if (rendererRef.current) rendererRef.current.sel = sel;
+  }, [sel]);
+
+  // Pause the camera when the tab is hidden; resume on return.
+  useEffect(() => {
+    const onVis = () => {
+      if (document.hidden && cam === "live" && !recorderRef.current.recording) {
+        stopStream();
+        setCam("idle");
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [cam]);
+
+  const flip = () => {
+    const next = facing === "user" ? "environment" : "user";
+    setFacing(next);
+    startCamera(next);
+  };
+
+  const toggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track || torch === null) return;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: !torch } as MediaTrackConstraintSet] });
+      setTorch(!torch);
+    } catch {
+      setTorch(null);
+    }
+  };
+
+  // ---------------------------------------------------------------- selection
+
+  const toastTimer = useRef<number | undefined>(undefined);
+  const showToast = (text: string) => {
+    setToast(text);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(""), 1200);
+  };
+
+  const choose = (t: Tab, id: string) => {
+    if (t === "backgrounds" && id === "custom" && !hasBgImage) {
+      fileRef.current?.click();
+      return;
+    }
+    setSel((s) => ({ ...s, [TAB_KEY[t]]: id }));
+    const name = ITEMS[t].find((i) => i.id === id)?.name ?? "";
+    if (id !== "none") showToast(name);
+  };
+
+  const cycle = (t: Tab, step: number) => {
+    const list = ITEMS[t];
+    const idx = list.findIndex((i) => i.id === sel[TAB_KEY[t]]);
+    let next = (idx + step + list.length) % list.length;
+    if (t === "backgrounds" && list[next].id === "custom" && !hasBgImage) next = (next + step + list.length) % list.length;
+    choose(t, list[next].id);
+  };
+
+  const onBgFile = async (file: File | undefined) => {
+    if (!file || !rendererRef.current) return;
+    try {
+      const bmp = await createImageBitmap(file);
+      rendererRef.current.setBackgroundImage(bmp);
+      setHasBgImage(true);
+      setSel((s) => ({ ...s, background: "custom" }));
+      showToast("Your Photo");
+    } catch {
+      setNotice("That image couldn't be opened. Try a JPG or PNG.");
+    }
+  };
+
+  // ---------------------------------------------------------------- capture
+
+  const addCapture = (c: Capture) => {
+    setCaptures((cs) => [c, ...cs]);
+    setReview(c);
+  };
+
+  const shoot = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas || cam !== "live") return;
+    setFlash(true);
+    window.setTimeout(() => setFlash(false), 180);
+    try {
+      addCapture(makeCapture("photo", await takePhoto(canvas)));
+    } catch (e) {
+      setNotice((e as Error).message);
+    }
+  };
+
+  const startRecording = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas || cam !== "live" || recorderRef.current.recording) return;
+    if (!audioRef.current) {
+      try {
+        audioRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch {
+        setNotice("Microphone unavailable: recording without sound.");
+      }
+    }
+    try {
+      recorderRef.current.start(canvas, audioRef.current);
+      setRecording(true);
+      setElapsed(0);
+    } catch (e) {
+      setNotice(`Recording isn't supported here: ${(e as Error).message}`);
+    }
+  };
+
+  const stopRecording = useCallback(async () => {
+    if (!recorderRef.current.recording) return;
+    setRecording(false);
+    try {
+      addCapture(makeCapture("video", await recorderRef.current.stop()));
+    } catch (e) {
+      setNotice((e as Error).message);
+    }
+  }, []);
+
+  // Recording clock + auto-stop
+  useEffect(() => {
+    if (!recording) return;
+    const start = performance.now();
+    const id = window.setInterval(() => {
+      const s = (performance.now() - start) / 1000;
+      setElapsed(s);
+      if (s >= MAX_CLIP_SECONDS) stopRecording();
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [recording, stopRecording]);
+
+  const withTimer = (action: () => void) => {
+    if (!timer) return action();
+    let n = timer;
+    setCountdown(n);
+    const id = window.setInterval(() => {
+      n -= 1;
+      if (n <= 0) {
+        window.clearInterval(id);
+        setCountdown(0);
+        action();
+      } else setCountdown(n);
+    }, 1000);
+  };
+
+  const onShutterClick = () => {
+    if (suppressClick.current) {
+      suppressClick.current = false;
+      return;
+    }
+    if (countdown) return;
+    if (mode === "video") {
+      if (recording) stopRecording();
+      else withTimer(startRecording);
+    } else withTimer(shoot);
+  };
+
+  const onShutterDown = () => {
+    if (mode !== "photo" || !videoSupported || recording) return;
+    pressTimer.current = window.setTimeout(() => {
+      suppressClick.current = true;
+      startRecording();
+    }, LONG_PRESS_MS);
+  };
+
+  const onShutterUp = () => {
+    if (pressTimer.current) window.clearTimeout(pressTimer.current);
+    pressTimer.current = null;
+    if (mode === "photo" && suppressClick.current && recording) stopRecording();
+  };
+
+  // ---------------------------------------------------------------- dialogs
+
+  useEffect(() => {
+    const d = reviewRef.current;
+    if (!d) return;
+    if (review && !d.open) d.showModal();
+    if (!review && d.open) d.close();
+  }, [review]);
+
+  const removeCapture = (c: Capture) => {
+    URL.revokeObjectURL(c.url);
+    setCaptures((cs) => cs.filter((x) => x.id !== c.id));
+    setReview(null);
+  };
+
+  const share = async (c: Capture) => {
+    try {
+      await shareCapture(c);
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setNotice("Sharing failed. Use Save instead.");
+    }
+  };
+
+  // ---------------------------------------------------------------- keyboard + swipe
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el.closest("input, textarea, select, dialog")) return;
+      if (e.key === "ArrowRight") { e.preventDefault(); cycle(tab, 1); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); cycle(tab, -1); }
+      else if ((e.key === " " || e.key === "Enter") && el === document.body) { e.preventDefault(); onShutterClick(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const onStagePointerDown = (e: React.PointerEvent) => {
+    swipeStart.current = { x: e.clientX, y: e.clientY };
+  };
+  const onStagePointerUp = (e: React.PointerEvent) => {
+    const s = swipeStart.current;
+    swipeStart.current = null;
+    if (!s || cam !== "live") return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) cycle("filters", dx < 0 ? 1 : -1);
+  };
+
+  // ---------------------------------------------------------------- derived UI state
+
+  const lens = LENSES_BY_ID.get(sel.lens)!;
+  const filter = FILTERS_BY_ID.get(sel.filter)!;
+  const bg = BACKGROUNDS_BY_ID.get(sel.background)!;
+  const chips: { text: string; tone: "info" | "warn" | "error"; retry?: boolean }[] = [];
+  if (cam === "live") {
+    if (lens.needsFace && status.face === "loading") chips.push({ text: "Loading face tracking…", tone: "info" });
+    if (lens.fx && status.effects3d === "loading") chips.push({ text: "Loading masks…", tone: "info" });
+    if (bg.mode !== 0 && status.segmentation === "loading") chips.push({ text: "Loading background effects…", tone: "info" });
+    if (status.error) chips.push({ text: status.error, tone: "error", retry: true });
+  }
+
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "lenses", label: "Masks" },
+    { id: "filters", label: "Filters" },
+    { id: "backgrounds", label: "Backgrounds" },
+  ];
+
+  const clipPct = Math.min(1, elapsed / MAX_CLIP_SECONDS);
+
+  return (
+    <div className="theme-creative relative h-[100dvh] overflow-hidden bg-black text-surface">
+      <h1 className="sr-only">Lens Cam: privacy camera with full-face masks, filters and backgrounds</h1>
+
+      {/* ------------------------------------------------ stage: fills the whole screen */}
+      <div
+        ref={stageRef}
+        className="absolute inset-0 touch-pan-y select-none overflow-hidden bg-black"
+        onPointerDown={onStagePointerDown}
+        onPointerUp={onStagePointerUp}
+      >
+        <canvas
+          ref={canvasRef}
+          className="absolute inset-0 h-full w-full"
+          role="img"
+          aria-label={`Camera preview. Mask: ${lens.name}. Filter: ${filter.name}. Background: ${bg.name}.`}
+        />
+        <video ref={videoRef} className="pointer-events-none absolute size-px opacity-0" playsInline muted autoPlay />
+
+        {grid && cam === "live" && (
+          <div aria-hidden className="pointer-events-none absolute inset-0">
+            <div className="absolute inset-y-0 left-1/3 w-px bg-white/40" />
+            <div className="absolute inset-y-0 left-2/3 w-px bg-white/40" />
+            <div className="absolute inset-x-0 top-1/3 h-px bg-white/40" />
+            <div className="absolute inset-x-0 top-2/3 h-px bg-white/40" />
+          </div>
+        )}
+
+        {flash && <div aria-hidden className="pointer-events-none absolute inset-0 bg-white/80" />}
+
+        {/* top bar */}
+        <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2.5 pt-[max(10px,env(safe-area-inset-top))]">
+          <Link to="/#engines" aria-label="Back to engines" className="cam-btn">
+            <ArrowLeft className="size-4" strokeWidth={2.5} />
+          </Link>
+          <div className="flex flex-col gap-1.5">
+            {lens.fx && !lens.helmet && (
+              <button
+                type="button"
+                className="cam-btn"
+                onClick={() => setSel((s) => ({ ...s, hood: !s.hood }))}
+                aria-pressed={sel.hood}
+                aria-label="Hood: also cover hair and ears"
+                title="Hood: also cover hair and ears"
+              >
+                <ShieldCheck className="size-4" strokeWidth={2.5} />
+              </button>
+            )}
+            {hasMultipleCams && (
+              <button type="button" className="cam-btn" onClick={flip} aria-label="Flip camera" disabled={recording}>
+                <SwitchCamera className="size-4" strokeWidth={2.5} />
+              </button>
+            )}
+            {torch !== null && (
+              <button type="button" className="cam-btn" onClick={toggleTorch} aria-pressed={torch} aria-label="Flashlight">
+                {torch ? <Flashlight className="size-4" strokeWidth={2.5} /> : <FlashlightOff className="size-4" strokeWidth={2.5} />}
+              </button>
+            )}
+            <button
+              type="button"
+              className="cam-btn relative"
+              onClick={() => setTimer((t) => (t === 0 ? 3 : t === 3 ? 10 : 0))}
+              aria-label={`Self-timer: ${timer ? `${timer} seconds` : "off"}`}
+            >
+              <Timer className="size-4" strokeWidth={2.5} />
+              {timer > 0 && (
+                <span className="absolute -bottom-1 -right-1 rounded-full border-2 border-ink bg-warning px-1 text-[10px] font-bold text-ink">
+                  {timer}s
+                </span>
+              )}
+            </button>
+            <button type="button" className="cam-btn" onClick={() => setGrid((g) => !g)} aria-pressed={grid} aria-label="Grid lines">
+              <Grid3x3 className="size-4" strokeWidth={2.5} />
+            </button>
+            <button
+              type="button"
+              className="cam-btn"
+              onClick={() => { setCaptionDraft(sel.caption); captionRef.current?.showModal(); }}
+              aria-label="Add caption"
+              aria-pressed={!!sel.caption}
+            >
+              <Type className="size-4" strokeWidth={2.5} />
+            </button>
+          </div>
+        </div>
+
+        {/* status chips */}
+        <div aria-live="polite" className="pointer-events-none absolute inset-x-14 top-3 flex flex-col items-center gap-1.5">
+          {chips.map((c) => (
+            <p
+              key={c.text}
+              className={`pointer-events-auto flex items-center gap-1.5 rounded-full border-2 border-ink px-2.5 py-0.5 text-[11px] font-bold text-ink shadow-pop-sm ${
+                c.tone === "error" ? "bg-danger text-surface" : c.tone === "warn" ? "bg-warning" : "bg-surface"
+              }`}
+            >
+              {c.tone === "info" && c.text.startsWith("Loading") && <Loader2 aria-hidden className="size-3.5 animate-spin" />}
+              {c.text}
+              {c.retry && (
+                <button type="button" onClick={() => rendererRef.current?.retry()} className="underline">
+                  Retry
+                </button>
+              )}
+            </p>
+          ))}
+        </div>
+
+        {cam === "live" && status.shielded && (
+          <div role="status" className="pointer-events-none absolute inset-x-0 top-[38%] flex justify-center px-6">
+            <p className="flex max-w-xs items-center gap-2 rounded-xl border-[3px] border-ink bg-surface px-3 py-2 text-xs font-bold text-ink shadow-pop">
+              <ShieldCheck aria-hidden className="size-5 shrink-0 text-success" />
+              {status.face !== "ready" || status.effects3d === "loading"
+                ? "Privacy shield on while the mask loads"
+                : "No face found: view hidden until your mask is back on"}
+            </p>
+          </div>
+        )}
+
+        {/* selection toast */}
+        {toast && (
+          <p
+            aria-live="polite"
+            className="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-[clamp(40px,9vw,72px)] uppercase text-surface [text-shadow:3px_3px_0_#111827] animate-pop-in"
+          >
+            {toast}
+          </p>
+        )}
+
+        {countdown > 0 && (
+          <p aria-live="assertive" className="pointer-events-none absolute inset-0 grid place-items-center font-display text-[160px] text-surface [text-shadow:6px_6px_0_#111827]">
+            {countdown}
+          </p>
+        )}
+
+        {recording && (
+          <p className="absolute left-1/2 top-16 flex -translate-x-1/2 items-center gap-2 rounded-full border-[3px] border-ink bg-danger px-3 py-1 text-sm font-bold text-surface shadow-pop-sm">
+            <span aria-hidden className="size-2.5 animate-pulse rounded-full bg-surface" />
+            REC {Math.floor(elapsed)}s / {MAX_CLIP_SECONDS}s
+          </p>
+        )}
+
+        {notice && (
+          <div role="alert" className="absolute inset-x-4 top-16 mx-auto flex max-w-md items-start gap-3 rounded-xl border-[3px] border-ink bg-surface p-3 text-sm text-ink shadow-pop">
+            <p className="flex-1">{notice}</p>
+            <button type="button" onClick={() => setNotice("")} aria-label="Dismiss" className="shrink-0">
+              <X className="size-4" />
+            </button>
+          </div>
+        )}
+
+        {/* camera states */}
+        {cam !== "live" && (
+          <div className="absolute inset-0 grid place-items-center bg-ink/95 p-6">
+            <div className="max-w-sm rounded-2xl border-[3px] border-ink bg-surface p-6 text-center text-ink shadow-pop-lg">
+              {cam === "idle" || cam === "starting" ? (
+                <>
+                  <span className="mx-auto grid size-16 place-items-center rounded-2xl border-[3px] border-ink bg-primary">
+                    <Camera aria-hidden className="size-8" />
+                  </span>
+                  <h2 className="mt-4 text-t32 uppercase">Lens Cam</h2>
+                  <p className="mt-2 text-sm leading-relaxed text-muted">
+                    {LENSES.filter((l) => l.cover).length} full-face masks that never show your face: if tracking drops,
+                    the whole view is hidden. Everything runs on your device; nothing is uploaded.
+                  </p>
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={() => startCamera(facing)}
+                    disabled={cam === "starting"}
+                    className="btn-pop mt-6 w-full justify-center bg-warning"
+                  >
+                    {cam === "starting" ? <Loader2 aria-hidden className="size-5 animate-spin" /> : <Camera aria-hidden className="size-5" />}
+                    {cam === "starting" ? "Starting…" : "Turn on camera"}
+                  </button>
+                </>
+              ) : cam === "denied" ? (
+                <>
+                  <h2 className="text-t32 uppercase">Camera blocked</h2>
+                  <p className="mt-2 text-sm leading-relaxed text-muted">
+                    Allow camera access for this site in your browser's address bar or site settings, then try again.
+                  </p>
+                  <button type="button" onClick={() => startCamera(facing)} className="btn-pop mt-6 w-full justify-center bg-warning">
+                    <RefreshCw aria-hidden className="size-5" /> Try again
+                  </button>
+                </>
+              ) : cam === "unsupported" ? (
+                <>
+                  <h2 className="text-t32 uppercase">No camera access</h2>
+                  <p className="mt-2 text-sm leading-relaxed text-muted">
+                    {window.isSecureContext
+                      ? "This browser doesn't support camera access. Try a recent Chrome, Edge, Safari or Firefox."
+                      : "Browsers only allow the camera on secure pages. Open this site over https (or on localhost)."}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h2 className="text-t32 uppercase">Camera error</h2>
+                  <p className="mt-2 text-sm leading-relaxed text-muted">{camError}</p>
+                  <button type="button" onClick={() => startCamera(facing)} className="btn-pop mt-6 w-full justify-center bg-warning">
+                    <RefreshCw aria-hidden className="size-5" /> Try again
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ------------------------------------------------ controls */}
+      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-8">
+        <div role="tablist" aria-label="Effect type" className="mx-auto flex max-w-md justify-center gap-1.5">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              type="button"
+              id={`tab-${t.id}`}
+              aria-selected={tab === t.id}
+              aria-controls="effect-panel"
+              onClick={() => setTab(t.id)}
+              className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider transition-colors ${
+                tab === t.id ? "border-surface bg-surface text-ink" : "border-surface/40 text-surface/80 hover:border-surface"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div id="effect-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+          <Carousel
+            items={ITEMS[tab]}
+            selected={sel[TAB_KEY[tab]]}
+            onSelect={(id) => choose(tab, id)}
+            label={tabs.find((t) => t.id === tab)!.label}
+          />
+          {tab === "filters" && filter.adjustable && filter.id !== "none" && (
+            <label className="mx-auto flex max-w-[220px] items-center gap-2 text-[10px] font-semibold text-surface/80">
+              Strength
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(sel.intensity * 100)}
+                onChange={(e) => setSel((s) => ({ ...s, intensity: Number(e.target.value) / 100 }))}
+                className="flex-1 accent-warning"
+              />
+            </label>
+          )}
+          {tab === "backgrounds" && (
+            <div className="flex justify-center">
+              <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex items-center gap-1 text-[10px] font-semibold text-surface/80 underline-offset-4 hover:underline">
+                <ImagePlus aria-hidden className="size-3.5" /> {hasBgImage ? "Change your photo" : "Use your own photo"}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="mx-auto mt-1.5 grid max-w-md grid-cols-3 items-center">
+          <div className="flex justify-start">
+            <button
+              type="button"
+              onClick={() => rollRef.current?.showModal()}
+              disabled={!captures.length}
+              aria-label={`Camera roll, ${captures.length} ${captures.length === 1 ? "capture" : "captures"}`}
+              className="relative size-10 overflow-hidden rounded-lg border-2 border-surface bg-surface/10 disabled:opacity-40"
+            >
+              {captures[0] ? (
+                captures[0].kind === "photo" ? (
+                  <img src={captures[0].url} alt="" className="size-full object-cover" />
+                ) : (
+                  <video src={captures[0].url} muted className="size-full object-cover" />
+                )
+              ) : (
+                <Images aria-hidden className="m-auto size-4" />
+              )}
+            </button>
+          </div>
+
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={onShutterClick}
+              onPointerDown={onShutterDown}
+              onPointerUp={onShutterUp}
+              onPointerLeave={onShutterUp}
+              onContextMenu={(e) => e.preventDefault()}
+              disabled={cam !== "live"}
+              aria-label={
+                mode === "video" ? (recording ? "Stop recording" : "Start recording") : "Take photo (hold to record video)"
+              }
+              className="relative grid size-16 place-items-center rounded-full disabled:opacity-50"
+            >
+              <svg aria-hidden viewBox="0 0 80 80" className="absolute inset-0 -rotate-90">
+                <circle cx="40" cy="40" r="36" fill="none" stroke="#fff" strokeWidth="6" />
+                {recording && (
+                  <circle
+                    cx="40" cy="40" r="36" fill="none" stroke="#dc2626" strokeWidth="6"
+                    strokeDasharray={2 * Math.PI * 36}
+                    strokeDashoffset={2 * Math.PI * 36 * (1 - clipPct)}
+                  />
+                )}
+              </svg>
+              <span
+                aria-hidden
+                className={`block transition-all ${
+                  recording ? "size-6 rounded-md bg-danger" : mode === "video" ? "size-11 rounded-full bg-danger" : "size-11 rounded-full bg-surface/90"
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex justify-end">
+            {videoSupported && (
+              <div role="radiogroup" aria-label="Capture mode" className="flex rounded-full border border-surface/40 p-0.5">
+                {(["photo", "video"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={mode === m}
+                    aria-label={m === "photo" ? "Photo mode" : "Video mode"}
+                    disabled={recording}
+                    onClick={() => setMode(m)}
+                    className={`grid size-8 place-items-center rounded-full ${mode === m ? "bg-surface text-ink" : "text-surface/80"}`}
+                  >
+                    {m === "photo" ? <Camera className="size-3.5" /> : <Video className="size-3.5" />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => { onBgFile(e.target.files?.[0]); e.target.value = ""; }}
+      />
+
+      {/* ------------------------------------------------ review */}
+      <dialog
+        ref={reviewRef}
+        onClose={() => setReview(null)}
+        className="m-auto w-[min(92vw,480px)] rounded-2xl border-[3px] border-ink bg-surface p-0 text-ink shadow-pop-lg backdrop:bg-ink/80"
+        aria-label="Review capture"
+      >
+        {review && (
+          <div className="p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-t24 uppercase">{review.kind === "photo" ? "Snap!" : "Clip!"}</h2>
+              <button type="button" autoFocus onClick={() => setReview(null)} aria-label="Close" className="cam-btn-light">
+                <X className="size-5" />
+              </button>
+            </div>
+            <div className="mt-3 overflow-hidden rounded-xl border-[3px] border-ink bg-black">
+              {review.kind === "photo" ? (
+                <img src={review.url} alt="Captured photo" className="max-h-[60vh] w-full object-contain" />
+              ) : (
+                <video src={review.url} controls autoPlay loop playsInline className="max-h-[60vh] w-full" />
+              )}
+            </div>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <a href={review.url} download={fileNameFor(review)} className="btn-pop flex-1 justify-center bg-warning text-t20">
+                <Download aria-hidden className="size-5" /> Save
+              </a>
+              {canShareFile(review) && (
+                <button type="button" onClick={() => share(review)} className="btn-pop flex-1 justify-center bg-primary text-t20">
+                  <Share2 aria-hidden className="size-5" /> Share
+                </button>
+              )}
+              <button type="button" onClick={() => removeCapture(review)} className="btn-pop justify-center bg-surface text-t20" aria-label="Delete capture">
+                <Trash2 aria-hidden className="size-5" />
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
+
+      {/* ------------------------------------------------ roll */}
+      <dialog
+        ref={rollRef}
+        className="m-auto w-[min(92vw,640px)] rounded-2xl border-[3px] border-ink bg-surface p-0 text-ink shadow-pop-lg backdrop:bg-ink/80"
+        aria-label="Camera roll"
+      >
+        <div className="p-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-t24 uppercase">This session</h2>
+            <button type="button" onClick={() => rollRef.current?.close()} aria-label="Close" className="cam-btn-light">
+              <X className="size-5" />
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-muted">Captures live only in this tab. Save the ones you want to keep.</p>
+          <ul className="mt-3 grid max-h-[60vh] grid-cols-3 gap-2 overflow-y-auto">
+            {captures.map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => { rollRef.current?.close(); setReview(c); }}
+                  className="relative block aspect-square w-full overflow-hidden rounded-lg border-[3px] border-ink"
+                  aria-label={`Open ${c.kind} from ${c.createdAt.toLocaleTimeString()}`}
+                >
+                  {c.kind === "photo" ? (
+                    <img src={c.url} alt="" className="size-full object-cover" />
+                  ) : (
+                    <>
+                      <video src={c.url} muted className="size-full object-cover" />
+                      <Video aria-hidden className="absolute bottom-1 right-1 size-4 text-surface drop-shadow" />
+                    </>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </dialog>
+
+      {/* ------------------------------------------------ caption */}
+      <dialog
+        ref={captionRef}
+        className="m-auto w-[min(92vw,420px)] rounded-2xl border-[3px] border-ink bg-surface p-0 text-ink shadow-pop-lg backdrop:bg-ink/80"
+        aria-label="Caption"
+      >
+        <form
+          method="dialog"
+          className="p-4"
+          onSubmit={() => setSel((s) => ({ ...s, caption: captionDraft.slice(0, 80) }))}
+        >
+          <h2 className="text-t24 uppercase">Caption</h2>
+          <label htmlFor="caption-text" className="mt-3 block text-xs font-bold uppercase tracking-wider text-muted">Text</label>
+          <input
+            id="caption-text"
+            autoFocus
+            maxLength={80}
+            value={captionDraft}
+            onChange={(e) => setCaptionDraft(e.target.value)}
+            placeholder="Say something…"
+            className="mt-1 w-full rounded-xl border-[3px] border-ink bg-paper px-3 py-2 text-base focus:outline-none"
+          />
+          <label htmlFor="caption-pos" className="mt-4 block text-xs font-bold uppercase tracking-wider text-muted">Position</label>
+          <input
+            id="caption-pos"
+            type="range"
+            min={10}
+            max={90}
+            value={Math.round(sel.captionY * 100)}
+            onChange={(e) => setSel((s) => ({ ...s, captionY: Number(e.target.value) / 100 }))}
+            className="mt-1 w-full accent-primary"
+          />
+          <div className="mt-4 flex gap-3">
+            <button type="submit" className="btn-pop flex-1 justify-center bg-warning text-t20">Done</button>
+            <button
+              type="button"
+              className="btn-pop justify-center bg-surface text-t20"
+              onClick={() => { setCaptionDraft(""); setSel((s) => ({ ...s, caption: "" })); captionRef.current?.close(); }}
+            >
+              Clear
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+  );
+}
+
+function Carousel({
+  items, selected, onSelect, label,
+}: { items: Item[]; selected: string; onSelect: (id: string) => void; label: string }) {
+  const listRef = useRef<HTMLUListElement>(null);
+
+  useEffect(() => {
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-id="${selected}"]`);
+    el?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  }, [selected, items]);
+
+  return (
+    <ul ref={listRef} aria-label={label} className="no-scrollbar mt-1 flex snap-x gap-2 overflow-x-auto px-[calc(50%-24px)] py-1.5">
+      {items.map((it) => {
+        const active = it.id === selected;
+        return (
+          <li key={it.id} data-id={it.id} className="snap-center">
+            <button
+              type="button"
+              aria-pressed={active}
+              onClick={() => onSelect(it.id)}
+              aria-label={it.name}
+              className="flex w-12 flex-col items-center gap-0.5"
+            >
+              <span
+                className={`grid size-11 place-items-center rounded-full border-2 text-xl transition-transform ${
+                  active ? "scale-110 border-warning shadow-[0_0_0_3px_#111827,0_0_0_6px_#d97706]" : "border-surface/70"
+                }`}
+                style={it.visual.swatch ? { background: it.visual.swatch } : { background: "rgba(255,255,255,0.1)" }}
+              >
+                {it.visual.emoji && <span aria-hidden>{it.visual.emoji}</span>}
+              </span>
+              <span aria-hidden className={`w-full truncate text-center text-[9px] font-semibold ${active ? "text-warning" : "invisible"}`}>
+                {it.name}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
