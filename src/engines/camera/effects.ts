@@ -4,7 +4,7 @@
 //   front  – composited over everything, before the colour filter (lasers, confetti, flashes, aura)
 import type { Face, Hand, Pt } from "./vision";
 
-export type FxKind = "hearts" | "lasers" | "confetti" | "fireworks" | "lightning" | "shadow";
+export type FxKind = "hearts" | "lasers" | "confetti" | "fireworks" | "lightning" | "shadow" | "rain" | "fire" | "sparkle" | "orb" | "bang";
 
 export const GESTURE_GUIDE: { kind: FxKind; emoji: string; gesture: string; effect: string }[] = [
   { kind: "hearts", emoji: "🫶", gesture: "Heart with both hands", effect: "Hearts float up behind you" },
@@ -13,6 +13,11 @@ export const GESTURE_GUIDE: { kind: FxKind; emoji: string; gesture: string; effe
   { kind: "fireworks", emoji: "👍", gesture: "Thumbs up", effect: "Fireworks behind you" },
   { kind: "lightning", emoji: "☝️", gesture: "Point up", effect: "Lightning storm" },
   { kind: "shadow", emoji: "✋", gesture: "Open palm, held", effect: "Shadow possession" },
+  { kind: "orb", emoji: "🤲", gesture: "Palms facing, hands apart", effect: "Energy orb between your hands" },
+  { kind: "fire", emoji: "🤘", gesture: "Rock on", effect: "Flames rise behind you" },
+  { kind: "sparkle", emoji: "👌", gesture: "OK sign", effect: "Sparkles and a halo" },
+  { kind: "bang", emoji: "👉", gesture: "Finger gun", effect: "Bang!" },
+  { kind: "rain", emoji: "👎", gesture: "Thumbs down", effect: "Rain cloud over your head" },
 ];
 
 export const FX_TITLE: Record<FxKind, string> = {
@@ -22,16 +27,38 @@ export const FX_TITLE: Record<FxKind, string> = {
   fireworks: "Fireworks!",
   lightning: "Lightning storm!",
   shadow: "Possessed…",
+  rain: "Gloomy…",
+  fire: "Rock on!",
+  sparkle: "Perfect!",
+  orb: "Power up!",
+  bang: "Bang!",
 };
 
-const DURATION: Record<FxKind, number> = { hearts: 4, lasers: 2.6, confetti: 3.5, fireworks: 4, lightning: 3.2, shadow: 3.8 };
+const DURATION: Record<FxKind, number> = {
+  hearts: 4, lasers: 2.6, confetti: 3.5, fireworks: 4, lightning: 3.2, shadow: 3.8,
+  rain: 3.8, fire: 3.8, sparkle: 3, orb: 0.4, bang: 1.3,
+};
 const CANNED: Record<string, { kind: FxKind; hold: number; min: number }> = {
   Closed_Fist: { kind: "lasers", hold: 5, min: 0.6 },
   Victory: { kind: "confetti", hold: 5, min: 0.6 },
   Thumb_Up: { kind: "fireworks", hold: 5, min: 0.6 },
   Pointing_Up: { kind: "lightning", hold: 5, min: 0.6 },
   Open_Palm: { kind: "shadow", hold: 12, min: 0.7 },
+  Thumb_Down: { kind: "rain", hold: 5, min: 0.6 },
+  ILoveYou: { kind: "fire", hold: 5, min: 0.6 },
 };
+
+/** Hand size: wrist to the middle finger's base knuckle. */
+const handSize = (h: Hand) => dist(h.pts[0], h.pts[9]);
+/** Finger states from landmark geometry (MediaPipe hand topology). */
+function fingers(h: Hand) {
+  const w = h.pts[0], s = handSize(h);
+  const ext = (tip: number, pip: number) => dist(h.pts[tip], w) > dist(h.pts[pip], w) * 1.12;
+  return {
+    index: ext(8, 6), middle: ext(12, 10), ring: ext(16, 14), pinky: ext(20, 18),
+    thumb: dist(h.pts[4], h.pts[9]) > s * 0.75 && dist(h.pts[4], h.pts[5]) > s * 0.45,
+  };
+}
 
 type P = {
   x: number; y: number; vx: number; vy: number;
@@ -120,12 +147,17 @@ export class GestureFx {
   readonly front = document.createElement("canvas");
   private bc = this.behind.getContext("2d")!;
   private fc = this.front.getContext("2d")!;
-  private active = new Map<FxKind, { t0: number; origin: Pt }>();
+  private active = new Map<FxKind, { t0: number; origin: Pt; burst?: boolean }>();
+  /** True on an effect's first drawn frame (one-off bursts spawn then, however late that frame is). */
+  private first = false;
   private cooldown = new Map<FxKind, number>();
   private holds = new Map<string, number>();
   private heartHold = 0;
-  private parts: Record<FxKind, P[]> = { hearts: [], lasers: [], confetti: [], fireworks: [], lightning: [], shadow: [] };
+  private parts: Record<FxKind, P[]> = { hearts: [], lasers: [], confetti: [], fireworks: [], lightning: [], shadow: [], rain: [], fire: [], sparkle: [], orb: [], bang: [] };
   private rockets: Rocket[] = [];
+  private orb: { t0: number; last: number; a: Pt; b: Pt; tips: Pt[] } | null = null;
+  private customHold = new Map<string, number>();
+  private gunTip: { tip: Pt; dir: Pt } | null = null;
   private bolts: Bolt[] = [];
   private flash = 0;
   private lastT = 0;
@@ -133,20 +165,74 @@ export class GestureFx {
   private ember = softSprite("rgba(255,140,40,1)", 64);
   private smoke = softSprite("rgba(25,0,35,0.55)");
   private redGlow = softSprite("rgba(255,30,30,1)");
+  private cyanGlow = softSprite("rgba(90,220,255,1)");
+  private flame = (() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const x = c.getContext("2d")!;
+    const g = x.createRadialGradient(64, 76, 4, 64, 64, 64);
+    g.addColorStop(0, "rgba(255,250,200,1)");
+    g.addColorStop(0.25, "rgba(255,200,60,0.95)");
+    g.addColorStop(0.55, "rgba(255,90,10,0.6)");
+    g.addColorStop(1, "rgba(120,10,0,0)");
+    x.fillStyle = g;
+    x.fillRect(0, 0, 128, 128);
+    return c;
+  })();
+  private cloud = (() => {
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 256;
+    const x = c.getContext("2d")!;
+    for (const [cx, cy, r, col] of [[150, 150, 80, "#4b5563"], [250, 110, 105, "#525b69"], [350, 150, 85, "#4b5563"], [210, 170, 70, "#3f4652"], [300, 175, 70, "#3f4652"]] as const) {
+      const g = x.createRadialGradient(cx - r * 0.3, cy - r * 0.4, r * 0.1, cx, cy, r);
+      g.addColorStop(0, "#9aa3b2");
+      g.addColorStop(0.55, col);
+      g.addColorStop(1, "rgba(40,45,55,0)");
+      x.fillStyle = g;
+      x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
+    }
+    return c;
+  })();
+  private star = (() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 96;
+    const x = c.getContext("2d")!;
+    const g = x.createRadialGradient(48, 48, 0, 48, 48, 48);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.2, "rgba(255,240,180,0.9)");
+    g.addColorStop(1, "rgba(255,200,80,0)");
+    x.fillStyle = g;
+    x.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4, r = k % 2 ? 9 : 48;
+      x.lineTo(48 + Math.cos(a) * r, 48 + Math.sin(a) * r);
+    }
+    x.closePath();
+    x.fill();
+    return c;
+  })();
   /** Called once when an effect starts (for a toast or haptics). */
   onTrigger?: (kind: FxKind) => void;
 
   get busy() {
-    return this.active.size > 0;
+    return this.active.size > 0 || !!this.orb;
   }
 
   /** True while an effect is drawn behind the person (the renderer then needs the segmentation mask). */
   get needsMask() {
-    return ["hearts", "fireworks", "lightning", "shadow"].some((k) => this.active.has(k as FxKind));
+    return ["hearts", "fireworks", "lightning", "shadow", "fire"].some((k) => this.active.has(k as FxKind));
   }
 
   /** Start an effect directly (also used by tests and the help sheet). */
   trigger(kind: FxKind, t: number, origin: Pt) {
+    if (kind === "orb") {
+      // Manual trigger (tests): an orb between two points either side of `origin`.
+      this.orb = { t0: t, last: t + 4, a: { x: origin.x - 120, y: origin.y }, b: { x: origin.x + 120, y: origin.y }, tips: [] };
+      this.onTrigger?.("orb");
+      return;
+    }
+    if (kind === "bang" && !this.gunTip) this.gunTip = { tip: origin, dir: { x: -0.7, y: -0.7 } };
     if (this.active.has(kind) || (this.cooldown.get(kind) ?? 0) > t) return;
     this.active.set(kind, { t0: t, origin });
     this.parts[kind] = [];
@@ -173,6 +259,50 @@ export class GestureFx {
       this.trigger("hearts", t, heart);
       this.holds.clear();
       return;
+    }
+    // Energy orb: both hands open with palms facing each other, a little apart. Lasts while held.
+    if (hands.length >= 2) {
+      const [a, b] = hands;
+      const fa = fingers(a), fb = fingers(b);
+      const open = (f: ReturnType<typeof fingers>) => [f.index, f.middle, f.ring, f.pinky].filter(Boolean).length >= 3;
+      const size = (handSize(a) + handSize(b)) / 2;
+      const d = dist(a.pts[9], b.pts[9]);
+      if (open(fa) && open(fb) && d > size * 0.9 && d < size * 3.4 && Math.abs(a.pts[9].y - b.pts[9].y) < size * 1.3) {
+        if (!this.orb) {
+          this.orb = { t0: t, last: t, a: a.pts[9], b: b.pts[9], tips: [] };
+          this.onTrigger?.("orb");
+        }
+        this.orb.last = t;
+        this.orb.a = a.pts[9];
+        this.orb.b = b.pts[9];
+        this.orb.tips = [a.pts[8], a.pts[12], b.pts[8], b.pts[12]];
+        this.holds.clear();
+        return;
+      }
+    }
+    // Single-hand custom shapes: OK sign, finger gun, rock-on horns
+    const custom: [string, FxKind, (h: Hand, f: ReturnType<typeof fingers>) => boolean][] = [
+      ["ok", "sparkle", (h, f) => dist(h.pts[4], h.pts[8]) < handSize(h) * 0.3 && f.middle && f.ring && f.pinky],
+      ["gun", "bang", (_h, f) => f.index && f.thumb && !f.middle && !f.ring && !f.pinky],
+      ["horns", "fire", (_h, f) => f.index && f.pinky && !f.middle && !f.ring],
+    ];
+    for (const [name, kind, test] of custom) {
+      const hand = hands.find((h) => test(h, fingers(h)));
+      const n = hand ? (this.customHold.get(name) ?? 0) + 1 : 0;
+      this.customHold.set(name, n);
+      if (hand && n >= 5) {
+        if (kind === "bang") {
+          const tip = hand.pts[8], base = hand.pts[5];
+          const len = dist(tip, base) || 1;
+          this.gunTip = { tip, dir: { x: (tip.x - base.x) / len, y: (tip.y - base.y) / len } };
+        }
+        this.trigger(kind, t, hand.pts[9]);
+        this.customHold.set(name, 0);
+      }
+      if (hand) {
+        this.holds.clear(); // a custom shape beats the canned guess (e.g. finger gun vs point up)
+        return;
+      }
     }
     for (const [name, rule] of Object.entries(CANNED)) {
       const hand = hands.find((h) => h.gesture === name && h.score >= rule.min);
@@ -209,9 +339,11 @@ export class GestureFx {
       }
       const spawning = age < d;
       const env = envelope(t, s.t0, d);
+      this.first = !s.burst;
+      s.burst = true;
       switch (kind) {
         case "hearts": {
-          const r = this.drawHearts(bc, fc, s.origin, age, spawning, dt, W, H, k);
+          const r = this.drawHearts(bc, fc, s.origin, spawning, dt, W, H, k);
           behind = behind || r.behind; front = front || r.front;
           break;
         }
@@ -228,18 +360,30 @@ export class GestureFx {
           behind = true; front = true;
           break;
         }
+        case "rain": front = this.drawRain(fc, faces, t, env, spawning, dt, W, H, k) || front; break;
+        case "fire": {
+          this.drawFire(bc, fc, t, env, spawning, dt, W, H, k);
+          behind = true; front = true;
+          break;
+        }
+        case "sparkle": front = this.drawSparkle(fc, faces, s.origin, t, env, spawning, dt, W, H, k) || front; break;
+        case "bang": front = this.drawBang(fc, age, dt, k) || front; break;
       }
+    }
+    if (this.orb) {
+      if (t - this.orb.last > DURATION.orb) this.orb = null;
+      else { this.drawOrb(fc, t, W, H, k); front = true; }
     }
     return { behind, front };
   }
 
   // ------------------------------------------------------------------ hearts
 
-  private drawHearts(bc: CanvasRenderingContext2D, fc: CanvasRenderingContext2D, o: Pt, age: number, spawning: boolean, dt: number, W: number, H: number, k: number) {
+  private drawHearts(bc: CanvasRenderingContext2D, fc: CanvasRenderingContext2D, o: Pt, spawning: boolean, dt: number, W: number, H: number, k: number) {
     const list = this.parts.hearts;
     if (spawning) {
       // A burst that pops out of your hands (in front), then a stream rising behind you.
-      if (age < dt * 1.5) for (let i = 0; i < 12; i++) list.push({ ...this.heart(o.x, o.y, rand(-Math.PI, 0), rand(80, 260) * k, k), front: true, life: rand(0.8, 1.3) });
+      if (this.first) for (let i = 0; i < 12; i++) list.push({ ...this.heart(o.x, o.y, rand(-Math.PI, 0), rand(80, 260) * k, k), front: true, life: rand(0.8, 1.3) });
       // Background stream: appears all over the scene (the person mask hides the ones behind you).
       if (Math.random() < 14 * dt) list.push({ ...this.heart(rand(0, W), rand(H * 0.1, H * 1.05), -Math.PI / 2, rand(60, 160) * k, k), size: rand(50, 130) * k });
     }
@@ -350,7 +494,7 @@ export class GestureFx {
     const list = this.parts.confetti;
     const colors = [0, 45, 140, 200, 280, 330];
     if (spawning) {
-      if (age < dt * 1.5) for (let i = 0; i < 90; i++) {
+      if (this.first) for (let i = 0; i < 90; i++) {
         const a = rand(-Math.PI * 0.95, -Math.PI * 0.05), v = rand(300, 900) * k;
         list.push(this.piece(o.x, o.y, Math.cos(a) * v, Math.sin(a) * v, colors, k));
       }
@@ -542,5 +686,263 @@ export class GestureFx {
       }
     }
     fc.restore();
+  }
+
+  // ------------------------------------------------------------------ rain cloud
+
+  private drawRain(c: CanvasRenderingContext2D, faces: Face[], t: number, env: number, spawning: boolean, dt: number, W: number, H: number, k: number) {
+    const list = this.parts.rain;
+    const f = faces[0];
+    const cx = f ? f.center.x : W / 2, fw = f ? f.width : W * 0.35;
+    const cw = fw * 2.4, ch = cw / 2;
+    // Above the head, but never off the top of the screen.
+    const cy = Math.max(ch * 0.42, f ? f.forehead.y - fw * 0.85 : H * 0.15);
+    if (spawning) for (let i = 0; i < 90 * dt; i++) {
+      const x = cx + rand(-cw * 0.38, cw * 0.38);
+      list.push({ x, y: cy + ch * 0.1, px: x, py: cy, vx: -30 * k, vy: rand(900, 1300) * k, age: 0, life: 2, size: rand(2, 3.5) * k, rot: 0, vr: 0, hue: 0, kind: 0 });
+    }
+    c.save();
+    c.strokeStyle = "rgba(190,215,245,0.9)";
+    c.lineCap = "round";
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+      p.age += dt;
+      if (p.y > H + 20 || p.age > p.life) {
+        if (p.y > H - 10 && p.kind === 0) list.push({ ...p, kind: 1, age: 0, life: 0.3, y: H - rand(4, 30) * k });
+        list.splice(i, 1);
+        continue;
+      }
+      if (p.kind === 1) {
+        // Splash ring at the bottom
+        c.globalAlpha = 1 - p.age / p.life;
+        c.lineWidth = 1.5 * k;
+        c.beginPath(); c.ellipse(p.x, p.y, 4 + p.age * 60 * k, 1.5 + p.age * 12 * k, 0, 0, Math.PI * 2); c.stroke();
+        continue;
+      }
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      c.globalAlpha = 0.8 * env + 0.2;
+      c.lineWidth = p.size;
+      c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x + p.vx * 0.02, p.y - 22 * k); c.stroke();
+    }
+    // Cloud, bobbing a little, with a faint flicker of light inside
+    const bob = Math.sin(t * 2) * 4 * k;
+    c.globalAlpha = env;
+    c.drawImage(this.cloud, cx - cw / 2, cy - ch / 2 + bob, cw, ch);
+    if (Math.sin(t * 11) > 0.97) {
+      c.globalCompositeOperation = "lighter";
+      c.globalAlpha = 0.35 * env;
+      c.drawImage(this.cyanGlow, cx - cw * 0.25, cy - ch * 0.3 + bob, cw * 0.5, ch * 0.6);
+    }
+    c.restore();
+    return env > 0.01 || list.length > 0;
+  }
+
+  // ------------------------------------------------------------------ rock-on flames
+
+  private drawFire(bc: CanvasRenderingContext2D, fc: CanvasRenderingContext2D, t: number, env: number, spawning: boolean, dt: number, W: number, H: number, k: number) {
+    const list = this.parts.fire;
+    if (spawning) {
+      // Tall flames behind you (they show around your head and shoulders) …
+      for (let i = 0; i < 150 * dt; i++) list.push({ x: rand(-0.05, 1.05) * W, y: H + 30 * k, px: 0, py: 0, vx: rand(-30, 30) * k, vy: -rand(600, 1000) * k, age: 0, life: rand(1.2, 2.0), size: rand(200, 420) * k, rot: 0, vr: 0, hue: rand(0, 6), kind: 0 });
+      // … and a low band of flames in front along the bottom edge, framing the shot.
+      for (let i = 0; i < 60 * dt; i++) list.push({ x: rand(-0.05, 1.05) * W, y: H + 20 * k, px: 0, py: 0, vx: rand(-20, 20) * k, vy: -rand(150, 300) * k, age: 0, life: rand(0.5, 0.9), size: rand(90, 170) * k, rot: 0, vr: 0, hue: rand(0, 6), kind: 2 });
+      for (let i = 0; i < 25 * dt; i++) list.push({ x: rand(0, W), y: H, px: 0, py: 0, vx: rand(-60, 60) * k, vy: -rand(300, 600) * k, age: 0, life: rand(1, 2.2), size: rand(3, 7) * k, rot: 0, vr: 0, hue: rand(0, 6), kind: 1 });
+    }
+    // Hot glow rising from the bottom
+    const g = bc.createLinearGradient(0, H, 0, H * 0.3);
+    g.addColorStop(0, `rgba(255,120,20,${0.55 * env})`);
+    g.addColorStop(1, "rgba(255,60,0,0)");
+    bc.save();
+    bc.fillStyle = g;
+    bc.fillRect(0, 0, W, H);
+    bc.globalCompositeOperation = "lighter";
+    fc.save();
+    fc.globalCompositeOperation = "lighter";
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+      p.age += dt;
+      if (p.age > p.life) { list.splice(i, 1); continue; }
+      const a = p.age / p.life;
+      p.x += (p.vx + Math.sin(t * 6 + p.hue) * 50 * k) * dt;
+      p.y += p.vy * dt;
+      if (p.kind !== 1) {
+        const s = p.size * (1 - a * 0.7);
+        const ctx = p.kind === 0 ? bc : fc;
+        ctx.globalAlpha = Math.sin(a * Math.PI) * (p.kind === 0 ? 0.75 : 0.9);
+        ctx.drawImage(this.flame, p.x - s / 2, p.y - s * 0.6, s, s * 1.3);
+      } else {
+        fc.globalAlpha = 1 - a;
+        fc.drawImage(this.ember, p.x - p.size, p.y - p.size, p.size * 2, p.size * 2);
+      }
+    }
+    // Warm light on the person
+    fc.globalCompositeOperation = "source-over";
+    fc.globalAlpha = 0.12 * env;
+    fc.fillStyle = "#ff7a1a";
+    fc.fillRect(0, H * 0.4, W, H * 0.6);
+    fc.restore();
+    bc.restore();
+  }
+
+  // ------------------------------------------------------------------ sparkles + halo
+
+  private drawSparkle(c: CanvasRenderingContext2D, faces: Face[], o: Pt, t: number, env: number, spawning: boolean, dt: number, W: number, H: number, k: number) {
+    const list = this.parts.sparkle;
+    const f = faces[0];
+    const cx = f ? f.center.x : W / 2, cy = f ? f.center.y : H * 0.4, fw = f ? f.width : W * 0.3;
+    if (spawning) {
+      if (this.first) for (let i = 0; i < 24; i++) list.push({ x: o.x, y: o.y, px: 0, py: 0, vx: rand(-300, 300) * k, vy: rand(-380, 100) * k, age: 0, life: rand(0.6, 1.2), size: rand(18, 40) * k, rot: rand(0, 6), vr: rand(-3, 3), hue: rand(0, 6), kind: 1 });
+      for (let i = 0; i < 30 * dt; i++) {
+        const a = rand(0, Math.PI * 2), r = fw * rand(0.75, 1.4);
+        list.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 1.2, px: 0, py: 0, vx: 0, vy: -20 * k, age: 0, life: rand(0.5, 1.1), size: rand(14, 34) * k, rot: rand(0, 6), vr: rand(-2, 2), hue: rand(0, 6), kind: 0 });
+      }
+    }
+    c.save();
+    c.globalCompositeOperation = "lighter";
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+      p.age += dt;
+      if (p.age > p.life) { list.splice(i, 1); continue; }
+      p.vx *= 0.94; p.vy *= 0.94;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+      const tw = Math.sin((p.age / p.life) * Math.PI) * (0.7 + 0.3 * Math.sin(t * 20 + p.hue));
+      const s = p.size * tw;
+      c.globalAlpha = tw;
+      c.translate(p.x, p.y);
+      c.rotate(p.rot);
+      c.drawImage(this.star, -s, -s, s * 2, s * 2);
+      c.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    // Golden halo floating over the head
+    if (f && env > 0.01) {
+      const hy = f.forehead.y - fw * 0.55 + Math.sin(t * 2.5) * 4 * k;
+      c.globalAlpha = env;
+      for (const [col, lw] of [["rgba(255,200,60,0.35)", 18], ["rgba(255,225,120,0.8)", 7], ["rgba(255,255,230,1)", 2.5]] as const) {
+        c.strokeStyle = col;
+        c.lineWidth = lw * k;
+        c.beginPath(); c.ellipse(cx, hy, fw * 0.42, fw * 0.11, 0, 0, Math.PI * 2); c.stroke();
+      }
+    }
+    c.restore();
+    return list.length > 0 || env > 0.01;
+  }
+
+  // ------------------------------------------------------------------ energy orb
+
+  private drawOrb(c: CanvasRenderingContext2D, t: number, W: number, H: number, k: number) {
+    const o = this.orb!;
+    const grow = clamp01((t - o.t0) / 0.35) * clamp01(1 - (t - o.last) / DURATION.orb);
+    const mx = (o.a.x + o.b.x) / 2, my = (o.a.y + o.b.y) / 2;
+    const r = Math.max(30 * k, dist(o.a, o.b) * 0.3) * grow * (1 + Math.sin(t * 14) * 0.04);
+    c.save();
+    // Blue cast over the whole scene
+    c.globalAlpha = 0.12 * grow;
+    c.fillStyle = "#0ea5e9";
+    c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = "lighter";
+    c.globalAlpha = grow;
+    c.drawImage(this.cyanGlow, mx - r * 3, my - r * 3, r * 6, r * 6);
+    const core = c.createRadialGradient(mx, my, 0, mx, my, r);
+    core.addColorStop(0, "rgba(255,255,255,1)");
+    core.addColorStop(0.45, "rgba(180,240,255,0.95)");
+    core.addColorStop(1, "rgba(40,160,255,0)");
+    c.fillStyle = core;
+    c.beginPath(); c.arc(mx, my, r, 0, Math.PI * 2); c.fill();
+    // Swirling plasma arcs
+    c.lineCap = "round";
+    for (let i = 0; i < 5; i++) {
+      const a0 = t * (3 + i) + i * 1.3;
+      c.strokeStyle = `rgba(${150 + i * 20},230,255,0.8)`;
+      c.lineWidth = (2 + (i % 2)) * k;
+      c.beginPath(); c.arc(mx, my, r * (0.55 + i * 0.1), a0, a0 + 1.4); c.stroke();
+    }
+    // Crackling arcs out to the fingertips
+    const targets = o.tips.length ? o.tips : [o.a, o.b];
+    for (const tp of targets) {
+      if (Math.random() < 0.35) continue;
+      const pts = boltPath({ x: mx, y: my }, tp, dist({ x: mx, y: my }, tp) * 0.25, 4);
+      for (const [col, w] of [["rgba(120,210,255,0.5)", 6], ["rgba(255,255,255,0.95)", 1.6]] as const) {
+        c.strokeStyle = col;
+        c.lineWidth = w * k;
+        c.beginPath();
+        pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
+        c.stroke();
+      }
+    }
+    c.restore();
+  }
+
+  // ------------------------------------------------------------------ finger-gun bang
+
+  private drawBang(c: CanvasRenderingContext2D, age: number, dt: number, k: number) {
+    const g = this.gunTip;
+    if (!g) return false;
+    const list = this.parts.bang;
+    const tip = { x: g.tip.x + g.dir.x * 14 * k, y: g.tip.y + g.dir.y * 14 * k };
+    if (this.first) for (let i = 0; i < 10; i++) list.push({ x: tip.x, y: tip.y, px: 0, py: 0, vx: g.dir.x * rand(40, 140) * k + rand(-30, 30) * k, vy: g.dir.y * rand(40, 140) * k - rand(20, 60) * k, age: 0, life: rand(0.7, 1.2), size: rand(30, 60) * k, rot: 0, vr: 0, hue: 0, kind: 0 });
+    c.save();
+    // Smoke puffs
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+      p.age += dt;
+      if (p.age > p.life) { list.splice(i, 1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      const a = p.age / p.life;
+      const s = p.size * (0.6 + a);
+      c.globalAlpha = (1 - a) * 0.5;
+      c.fillStyle = "#d1d5db";
+      c.beginPath(); c.arc(p.x, p.y, s / 2, 0, Math.PI * 2); c.fill();
+    }
+    // Muzzle flash
+    if (age < 0.18 || this.first) {
+      const fl = Math.max(0.4, 1 - age / 0.18) * 70 * k;
+      c.globalCompositeOperation = "lighter";
+      c.globalAlpha = 1;
+      c.translate(tip.x, tip.y);
+      c.rotate(Math.atan2(g.dir.y, g.dir.x));
+      c.fillStyle = "rgba(255,220,120,0.95)";
+      c.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = (i * Math.PI) / 5, r = i % 2 ? fl * 0.35 : fl * (i === 0 ? 1.6 : 0.9);
+        c.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      c.closePath();
+      c.fill();
+      c.drawImage(this.ember, -fl, -fl, fl * 2, fl * 2);
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      c.globalCompositeOperation = "source-over";
+    }
+    // Comic "BANG!" pop-up
+    if (age < 1.1) {
+      const pop = easeOutBack(Math.min(1, age / 0.25));
+      const fade = clamp01((1.1 - age) / 0.3);
+      const size = 64 * k * pop;
+      const bx = tip.x + g.dir.x * 70 * k, by = tip.y + g.dir.y * 70 * k - 30 * k;
+      c.globalAlpha = fade;
+      c.translate(bx, by);
+      c.rotate(-0.15);
+      c.fillStyle = "#facc15";
+      c.strokeStyle = "#111827";
+      c.lineWidth = 4 * k;
+      c.beginPath();
+      for (let i = 0; i < 16; i++) {
+        const a = (i * Math.PI) / 8, r = (i % 2 ? 0.62 : 1) * size * 1.25;
+        c.lineTo(Math.cos(a) * r * 1.3, Math.sin(a) * r * 0.8);
+      }
+      c.closePath();
+      c.fill();
+      c.stroke();
+      c.font = `${Math.round(size * 0.62)}px Bangers, Impact, sans-serif`;
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillStyle = "#dc2626";
+      c.lineWidth = 3 * k;
+      c.strokeText("BANG!", 0, 2 * k);
+      c.fillText("BANG!", 0, 2 * k);
+      c.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    c.restore();
+    if (age > 1.3 && !list.length) this.gunTip = null;
+    return true;
   }
 }

@@ -116,6 +116,10 @@ export class ThreeLayer {
       sc.add(hemi, key);
       this.lights.push({ hemi, key });
     }
+    // Soft cool rim light from behind for the 3D headwear and characters (studio look).
+    const rim = new THREE.DirectionalLight(0xdfe8ff, 0.9);
+    rim.position.set(0, 0.6, -1);
+    this.scene.add(rim);
     this.maskCam.position.set(0, 0, 20000);
     this.maskCam.lookAt(0, 0, 0);
 
