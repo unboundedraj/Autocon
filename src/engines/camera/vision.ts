@@ -1,11 +1,13 @@
-// Lazy-loaded MediaPipe face tracking + person segmentation.
+// Lazy-loaded MediaPipe face tracking, body pose tracking and person segmentation.
 // The WASM version must match the installed @mediapipe/tasks-vision (pinned in package.json).
-import type { FaceLandmarker, FaceLandmarkerResult, ImageSegmenter } from "@mediapipe/tasks-vision";
+import type { FaceLandmarker, FaceLandmarkerResult, ImageSegmenter, PoseLandmarker } from "@mediapipe/tasks-vision";
 
 const MP_VERSION = "1.5.0";
 const WASM_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/wasm`;
 const FACE_MODEL =
   "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const POSE_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task";
 const SEGMENT_MODEL =
   "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
 
@@ -232,6 +234,86 @@ export class FaceTracker {
       const cats = r.faceBlendshapes?.[i]?.categories;
       const blend = cats ? new Map(cats.map((c) => [c.categoryName, c.score])) : null;
       return toFace(lm, blend, vp, r.facialTransformationMatrixes?.[i]?.data ?? null);
+    });
+  }
+
+  close() {
+    this.landmarker?.close();
+    this.landmarker = null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Body pose (for costumes)
+
+/** A tracked point on the visible canvas, with how sure the model is that it's in view (0..1). */
+export type BodyPt = Pt & { v: number };
+
+/** Upper-body landmarks in canvas space, already mirrored and sorted into screen left/right. */
+export type Body = {
+  nose: BodyPt;
+  mouth: BodyPt;
+  shoulderL: BodyPt;
+  shoulderR: BodyPt;
+  elbowL: BodyPt;
+  elbowR: BodyPt;
+  wristL: BodyPt;
+  wristR: BodyPt;
+  hipL: BodyPt;
+  hipR: BodyPt;
+};
+
+export class PoseTracker {
+  private landmarker: PoseLandmarker | null = null;
+  private clock = makeClock();
+  private lastVideoTime = -1;
+  private last: { x: number; y: number; z: number; visibility?: number }[][] = [];
+
+  static async create(): Promise<PoseTracker> {
+    const { mp, fileset } = await loadFileset();
+    const t = new PoseTracker();
+    t.landmarker = await withGpuFallback((delegate) =>
+      mp.PoseLandmarker.createFromOptions(fileset as never, {
+        baseOptions: { modelAssetPath: POSE_MODEL, delegate },
+        runningMode: "VIDEO",
+        numPoses: 2,
+        minPoseDetectionConfidence: 0.5,
+        minPosePresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      }),
+    );
+    return t;
+  }
+
+  detect(video: HTMLVideoElement, vp: Viewport): Body[] {
+    if (!this.landmarker || video.readyState < 2) return [];
+    if (video.currentTime !== this.lastVideoTime) {
+      this.lastVideoTime = video.currentTime;
+      this.last = this.landmarker.detectForVideo(video, this.clock()).landmarks ?? [];
+    }
+    const { crop, w, h, mirror } = vp;
+    return this.last.map((lm) => {
+      const p = (i: number): BodyPt => {
+        const l = lm[i];
+        const fx = mirror ? 1 - l.x : l.x;
+        return { x: ((fx - crop.x) / crop.w) * w, y: ((l.y - crop.y) / crop.h) * h, v: l.visibility ?? 1 };
+      };
+      // MediaPipe pose: 11/12 shoulders, 13/14 elbows, 15/16 wrists, 23/24 hips (subject's left/right).
+      const pair = (a: number, b: number): [BodyPt, BodyPt] => {
+        const A = p(a), B = p(b);
+        return A.x <= B.x ? [A, B] : [B, A];
+      };
+      const [shoulderL, shoulderR] = pair(11, 12);
+      const swap = p(11).x > p(12).x; // keep arms on the same side as their shoulders
+      const [elbowL, elbowR] = swap ? [p(14), p(13)] : [p(13), p(14)];
+      const [wristL, wristR] = swap ? [p(16), p(15)] : [p(15), p(16)];
+      const [hipL, hipR] = swap ? [p(24), p(23)] : [p(23), p(24)];
+      const m9 = p(9), m10 = p(10);
+      return {
+        nose: p(0),
+        mouth: { x: (m9.x + m10.x) / 2, y: (m9.y + m10.y) / 2, v: Math.min(m9.v, m10.v) },
+        shoulderL, shoulderR, elbowL, elbowR, wristL, wristR, hipL, hipR,
+      };
     });
   }
 

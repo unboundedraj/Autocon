@@ -114,12 +114,14 @@ export class GL {
   }
 
   /** Upload an image-like source, flipped so row 0 is the bottom. */
-  upload(tex: WebGLTexture, src: TexImageSource) {
+  upload(tex: WebGLTexture, src: TexImageSource, premultiply = false) {
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    if (premultiply) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    if (premultiply) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   }
 
   /** Upload a single-channel byte mask given top-down rows; flipped to y-up. */

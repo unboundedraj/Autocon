@@ -763,28 +763,6 @@ const fox: MaskDef = {
     }
     return new THREE.MeshPhysicalMaterial({ color: "#ffffff", map: tex(c, true), roughness: 0.85, sheen: 0.8, sheenRoughness: 0.6, sheenColor: new THREE.Color("#ffd2a8"), bumpMap: tex(b), bumpScale: 1.6 });
   },
-  extras: () => {
-    const root = new THREE.Group();
-    const outer = new THREE.MeshPhysicalMaterial({ color: "#c8581d", roughness: 0.85, sheen: 1, sheenColor: new THREE.Color("#ffb37a") });
-    const inner = new THREE.MeshStandardMaterial({ color: "#f3e3d3", roughness: 0.9 });
-    const tip = new THREE.MeshStandardMaterial({ color: "#1f140d", roughness: 0.8 });
-    for (const side of [-1, 1]) {
-      const ear = new THREE.Group();
-      const shell = bentCone(3.6, 9, 0.15, outer);
-      shell.scale.set(1, 1, 0.45);
-      const lining = bentCone(2.6, 7, 0.15, inner);
-      lining.scale.set(1, 1, 0.3);
-      lining.position.set(0, -0.6, 0.9);
-      const blackTip = bentCone(1.4, 2.8, 0.1, tip);
-      blackTip.scale.set(1, 1, 0.5);
-      blackTip.position.y = 3.3;
-      ear.add(shell, lining, blackTip);
-      ear.position.set(side * 6.2, 16.2, -1.5);
-      ear.rotation.set(-0.15, 0, -side * 0.35);
-      root.add(ear);
-    }
-    return root;
-  },
 };
 
 const skull: MaskDef = {
@@ -895,14 +873,7 @@ const dragon: MaskDef = {
   },
   extras: () => {
     const root = new THREE.Group();
-    const horn = new THREE.MeshPhysicalMaterial({ color: "#b9ab88", roughness: 0.45, clearcoat: 0.4 });
     const ridge = new THREE.MeshStandardMaterial({ color: "#14301f", roughness: 0.6 });
-    for (const side of [-1, 1]) {
-      const h = bentCone(1.9, 12, 0.35, horn);
-      h.position.set(side * 5.4, 19.5, -1.5);
-      h.rotation.set(0.1, 0, -side * 0.55);
-      root.add(h);
-    }
     // Spines down the back of the head
     for (let k = 0; k < 6; k++) {
       const sp = bentCone(0.9 - k * 0.06, 3.4 - k * 0.25, 0.4, ridge);
