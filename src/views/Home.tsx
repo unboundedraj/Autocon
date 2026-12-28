@@ -6,9 +6,7 @@ import { useEffect, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowRight,
-  BookOpen,
   Download,
-  Film,
   Image as ImageIcon,
   Layers,
   LayoutGrid,
@@ -26,11 +24,10 @@ type Tone = "primary" | "secondary" | "warning" | "success" | "danger";
 type Tool = {
   name: string;
   path: string;
-  kind: "Post" | "Story" | "Tweet";
+  kind: "Post" | "Tweet";
   description: string;
   icon: LucideIcon;
   tone: Tone;
-  soon?: boolean;
 };
 
 // Literal class strings so Tailwind can see them.
@@ -46,40 +43,34 @@ const tools: Tool[] = [
   { name: "Post 1", path: "/post1", kind: "Post", description: "Scroll-stopping single posts with bold, editorial type.", icon: ImageIcon, tone: "primary" },
   { name: "Post 2", path: "/post2", kind: "Post", description: "Multi-slide carousels you can tweak card by card.", icon: Layers, tone: "warning" },
   { name: "Post 3", path: "/post3", kind: "Post", description: "Formatted content cards for quick visual explainers.", icon: LayoutGrid, tone: "success" },
-  { name: "Story 1", path: "/story1", kind: "Story", description: "Vocabulary word cards, sized for stories.", icon: BookOpen, tone: "secondary" },
-  { name: "Story 2", path: "/story2", kind: "Story", description: "Narrative story frames that read like a comic strip.", icon: Film, tone: "primary", soon: true },
-  { name: "Story 3", path: "/story3", kind: "Story", description: "Story visualisations for bigger ideas.", icon: Sparkles, tone: "warning", soon: true },
   { name: "Tweet", path: "/tweet", kind: "Tweet", description: "Turn a sentence or definition into a ready-to-post tweet.", icon: MessageSquareText, tone: "danger" },
 ];
 
-const rotatingWords = ["posts", "carousels", "stories", "word cards", "tweets"];
+const rotatingWords = ["posts", "carousels", "tweets"];
 
-const marqueeItems = ["Posts", "Carousels", "Stories", "Word cards", "Tweets", "One click", "Zero fuss"];
+const marqueeItems = ["Posts", "Carousels", "Tweets", "Privacy cam", "One click", "Zero fuss"];
 
 type Engine = {
   id: number;
   name: string;
   tone: Tone;
-  description?: string; // filled in once the engine is defined
-  path?: string; // set when the engine is live
+  description: string;
+  path: string;
 };
 
-const engineDetails: Partial<Record<number, Pick<Engine, "description" | "path">>> = {
-  1: {
+// Only engines that are built; add new ones here as they ship.
+const engines: Engine[] = [
+  {
+    id: 1,
+    name: "Engine 1",
+    tone: "primary",
     description: "Lens Cam: a privacy camera with realistic full-face masks. Your face never shows.",
     path: "/engines/lens-cam",
   },
-};
-
-const engines: Engine[] = [1, 2, 3, 4, 5].map((id, i) => ({
-  id,
-  name: `Engine ${id}`,
-  tone: (["primary", "warning", "success", "secondary", "danger"] as Tone[])[i],
-  ...engineDetails[id],
-}));
+];
 
 const steps = [
-  { n: "01", title: "Pick a tool", body: "Choose the format: post, story or tweet.", icon: MousePointerClick, tone: "primary" as Tone },
+  { n: "01", title: "Pick a tool", body: "Choose the format: post, carousel or tweet.", icon: MousePointerClick, tone: "primary" as Tone },
   { n: "02", title: "Drop your words", body: "Type or generate the copy. The template does the layout.", icon: PenLine, tone: "warning" as Tone },
   { n: "03", title: "Export & post", body: "Download a crisp image and ship it.", icon: Download, tone: "success" as Tone },
 ];
@@ -119,7 +110,7 @@ function RotatingWord() {
   return (
     <span className="relative inline-block">
       {/* Static text for screen readers; the animated word is decorative. */}
-      <span className="sr-only">posts, carousels, stories, word cards and tweets</span>
+      <span className="sr-only">posts, carousels and tweets</span>
       <span
         key={i}
         aria-hidden
@@ -153,13 +144,13 @@ function HeroVisual() {
     <div aria-hidden className="relative mx-auto h-[360px] w-full max-w-md select-none sm:h-[420px]">
       <div className="halftone absolute inset-6 rounded-3xl opacity-15" />
 
-      {/* Story card */}
+      {/* Carousel slide */}
       <div className="absolute left-0 top-6 w-36 rotate-[-8deg] rounded-2xl border-[3px] border-ink bg-secondary p-3 shadow-pop sm:w-48">
         <div className="flex h-56 flex-col justify-between sm:h-72 rounded-xl border-[3px] border-ink bg-surface p-4 text-ink">
-          <span className="w-fit rounded-full border-2 border-ink bg-warning px-2 text-xs font-bold">STORY</span>
+          <span className="w-fit rounded-full border-2 border-ink bg-warning px-2 text-xs font-bold">1 / 3</span>
           <div>
-            <p className="font-display text-t24 leading-none sm:text-t32">Serendipity</p>
-            <p className="mt-2 text-xs leading-snug text-muted">(n.) finding something good without looking for it.</p>
+            <p className="font-display text-t24 leading-none sm:text-t32">Small wins</p>
+            <p className="mt-2 text-xs leading-snug text-muted">Tiny habits, repeated daily, compound into big results.</p>
           </div>
           <div className="flex gap-1">
             <span className="h-1.5 flex-1 rounded-full bg-ink" />
@@ -220,7 +211,7 @@ function Hero() {
             that <span className="text-danger [-webkit-text-stroke:2px_var(--color-ink)]">pop.</span>
           </h1>
           <p className="mt-8 max-w-xl text-base leading-relaxed text-muted">
-            Pick a template, drop in your words and export a polished post, story or tweet in seconds.
+            Pick a template, drop in your words and export a polished post, carousel or tweet in seconds.
             No design tools, no blank canvas.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-4">
@@ -233,7 +224,7 @@ function Hero() {
           </div>
           <dl className="mt-10 grid max-w-md grid-cols-3 gap-3">
             {[
-              { k: "Templates", v: "7" },
+              { k: "Templates", v: String(tools.length) },
               { k: "To export", v: "1 click" },
               { k: "Ideas", v: "Endless" },
             ].map((s) => (
@@ -275,29 +266,19 @@ function ToolCard({ tool }: { tool: Tool }) {
           <Icon aria-hidden className="size-7" strokeWidth={2.25} />
         </span>
         <span className="rounded-full border-2 border-ink bg-paper px-3 py-0.5 text-xs font-bold uppercase">
-          {tool.soon ? "Soon" : tool.kind}
+          {tool.kind}
         </span>
       </div>
       <h3 className="mt-6 text-t32">{tool.name}</h3>
       <p className="mt-2 text-sm leading-relaxed text-muted">{tool.description}</p>
       <span className="mt-6 inline-flex items-center gap-2 text-sm font-bold">
-        {tool.soon ? "In the works" : "Open tool"}
-        {!tool.soon && (
-          <ArrowRight aria-hidden className="size-4 transition-transform group-hover:translate-x-1" strokeWidth={3} />
-        )}
+        Open tool
+        <ArrowRight aria-hidden className="size-4 transition-transform group-hover:translate-x-1" strokeWidth={3} />
       </span>
     </>
   );
 
   const base = "group flex h-full flex-col rounded-2xl border-[3px] border-ink bg-surface p-6";
-
-  if (tool.soon) {
-    return (
-      <div className={`${base} border-dashed opacity-70`} aria-label={`${tool.name}, coming soon`}>
-        {inner}
-      </div>
-    );
-  }
 
   return (
     <Link
@@ -335,7 +316,6 @@ function Tools() {
 }
 
 function EngineCard({ engine }: { engine: Engine }) {
-  const live = Boolean(engine.path);
   const body = (
     <>
       <div className="flex items-center justify-between gap-2">
@@ -343,7 +323,7 @@ function EngineCard({ engine }: { engine: Engine }) {
           <Cog aria-hidden className="size-6" strokeWidth={2.25} />
         </span>
         <span className="rounded-full border-2 border-ink bg-paper px-3 py-0.5 text-xs font-bold uppercase">
-          {live ? "Live" : "Soon"}
+          Live
         </span>
       </div>
       <p aria-hidden className="mt-5 font-display text-[56px] leading-none text-ink/15">
@@ -351,28 +331,22 @@ function EngineCard({ engine }: { engine: Engine }) {
       </p>
       <h3 className="mt-1 text-t32">{engine.name}</h3>
       <p className="mt-2 text-sm leading-relaxed text-muted">
-        {engine.description ?? "Details on the way."}
+        {engine.description}
       </p>
-      {live && (
-        <span className="mt-auto inline-flex items-center gap-2 pt-6 text-sm font-bold">
-          Launch engine <ArrowRight aria-hidden className="size-4 transition-transform group-hover:translate-x-1" strokeWidth={3} />
-        </span>
-      )}
+      <span className="mt-auto inline-flex items-center gap-2 pt-6 text-sm font-bold">
+        Launch engine <ArrowRight aria-hidden className="size-4 transition-transform group-hover:translate-x-1" strokeWidth={3} />
+      </span>
     </>
   );
 
   const base = "group flex h-full flex-col rounded-2xl border-[3px] border-ink bg-surface p-5";
-  return live ? (
+  return (
     <Link
-      href={engine.path!}
+      href={engine.path}
       className={`${base} shadow-pop transition-transform duration-150 hover:-translate-y-1 hover:shadow-pop-lg active:translate-y-0.5 active:shadow-pop-sm`}
     >
       {body}
     </Link>
-  ) : (
-    <div className={`${base} shadow-pop`} aria-label={`${engine.name}, coming soon`}>
-      {body}
-    </div>
   );
 }
 
@@ -388,10 +362,10 @@ function Engines() {
             </h2>
           </div>
           <p className="max-w-sm text-sm leading-relaxed text-surface/80">
-            Each engine runs a different end-to-end workflow. More details landing soon.
+            Each engine runs a complete workflow, end to end.
           </p>
         </div>
-        <ul className="mt-12 grid gap-6 text-ink sm:grid-cols-2 lg:grid-cols-5">
+        <ul className="mt-12 grid gap-6 text-ink sm:grid-cols-2 lg:grid-cols-3">
           {engines.map((e) => (
             <li key={e.id}>
               <EngineCard engine={e} />

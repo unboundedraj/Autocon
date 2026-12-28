@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Unbounded Raj",
     short_name: "Unbounded",
-    description: "Content automation: posts, stories, tweets and Lens Cam.",
+    description: "Content automation: posts, carousels, tweets and Lens Cam.",
     theme_color: "#111827",
     background_color: "#fff8ec",
     display: "standalone",

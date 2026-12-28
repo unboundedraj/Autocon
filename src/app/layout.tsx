@@ -7,7 +7,7 @@ const THEME_SCRIPT = `try{var t=localStorage.getItem("theme");if(t?t==="dark":ma
 
 export const metadata: Metadata = {
   title: "Unbounded Raj — Content Automation",
-  description: "Unbounded Raj — make scroll-stopping posts, stories and tweets in a click.",
+  description: "Unbounded Raj — make scroll-stopping posts, carousels and tweets in a click.",
   icons: { icon: "/icon.svg", apple: "/apple-touch-icon.png" },
   appleWebApp: { capable: true, statusBarStyle: "black-translucent" },
 };
