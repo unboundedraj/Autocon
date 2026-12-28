@@ -119,7 +119,7 @@ function RotatingWord() {
       <span
         key={i}
         aria-hidden
-        className="inline-block -rotate-2 animate-pop-in rounded-xl border-[3px] border-ink bg-primary px-3 pb-1 shadow-pop"
+        className="inline-block -rotate-2 animate-pop-in whitespace-nowrap rounded-xl border-[3px] border-ink bg-primary px-3 pb-1 shadow-pop"
       >
         {rotatingWords[i]}
       </span>
@@ -209,7 +209,9 @@ function Hero() {
             <Sparkles aria-hidden className="size-4" /> Content automation platform
           </p>
           <h1 className="text-[clamp(56px,9vw,112px)] uppercase">
-            Make <RotatingWord />
+            Make
+            <br />
+            <RotatingWord />
             <br />
             that <span className="text-danger [-webkit-text-stroke:2px_#111827]">pop.</span>
           </h1>
