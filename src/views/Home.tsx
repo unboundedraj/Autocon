@@ -428,9 +428,12 @@ function CTA() {
 function Footer() {
   return (
     <footer className="bg-ink text-surface">
-      <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-sm sm:flex-row sm:px-6">
+      <div className="mx-auto flex max-w-6xl flex-col items-center gap-2 px-4 py-8 text-center text-sm sm:px-6">
         <p className="font-display text-t24 tracking-wide">Unbounded Raj</p>
-        <p className="text-surface/80">© {new Date().getFullYear()} Unbounded Raj · Streamlining creativity, one template at a time.</p>
+        <p className="text-surface/80">Streamlining creativity, one template at a time.</p>
+        <p className="mt-2 border-t border-surface/20 pt-4 text-xs text-surface/70">
+          © {new Date().getFullYear()} Unbounded Raj. All rights reserved.
+        </p>
       </div>
     </footer>
   );

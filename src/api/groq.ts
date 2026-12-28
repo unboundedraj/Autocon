@@ -55,6 +55,7 @@ async function chat(messages: ChatMessage[], signal?: AbortSignal): Promise<stri
 function cleanTweet(raw: string): string {
   return raw
     .replace(/\*\*|__/g, "")
+    .replace(/(^|[\s(])[*_]([^*_\n]+)[*_](?=[\s).,!?:;]|$)/g, "$1$2")
     .trim()
     .replace(/^["“'](.*)["”']$/s, "$1")
     .trim();
