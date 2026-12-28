@@ -1,5 +1,5 @@
 // Per-frame pipeline:
-//   camera → [crop · mirror · face warps] → [beauty] → [background] → [costume] → [3D lens + face paint] → [filter] → GL canvas
+//   camera → [crop · mirror · face warps] → [beauty] → [background] → [3D lens + face paint] → [filter] → GL canvas
 //   GL canvas → compose canvas (+ caption) = what you see and what gets captured.
 // The colour filter runs last so it grades the lens together with the scene.
 import { GL, type Target } from "./gl";
@@ -7,10 +7,8 @@ import { BACKGROUND_FS, BLUR_FS, COPY_FS, MAX_WARPS, MOSAIC_FS, OVERLAY_FS, PRIV
 import { buildFilterShader, FILTERS_BY_ID } from "./filters";
 import { LENSES_BY_ID } from "./lenses";
 import { BACKGROUNDS_BY_ID } from "./backgrounds";
-import { COSTUMES_BY_ID } from "./costumes";
-import { FaceTracker, PoseTracker, Segmenter, type Body, type Face, type Viewport } from "./vision";
+import { FaceTracker, Segmenter, type Face, type Viewport } from "./vision";
 import type { ThreeLayer } from "./three/layer";
-import type { CostumeLayer3D } from "./three/costumes3d";
 
 export type ModelStatus = "idle" | "loading" | "ready" | "error";
 
@@ -18,10 +16,7 @@ export type RendererStatus = {
   face: ModelStatus;
   segmentation: ModelStatus;
   effects3d: ModelStatus;
-  pose: ModelStatus;
   faces: number;
-  /** Bodies a costume could be drawn on (-1 when no costume is selected). */
-  bodies: number;
   /** True while the privacy shield is hiding the frame. */
   shielded: boolean;
   error?: string;
@@ -35,7 +30,6 @@ export type Selection = {
   caption: string;
   captionY: number; // 0..1 from the top
   hood: boolean; // cover hair and ears too
-  costume: string;
 };
 
 export class MysticCamRenderer {
@@ -48,7 +42,6 @@ export class MysticCamRenderer {
   private segTex: WebGLTexture;
   private faceMaskTex: WebGLTexture;
   private overlayTex: WebGLTexture;
-  private costumeTex: WebGLTexture;
   private bgTex: WebGLTexture;
   private bgSize = { w: 1, h: 1 };
   private hasBgImage = false;
@@ -67,18 +60,14 @@ export class MysticCamRenderer {
   private segPromise: Promise<void> | null = null;
   private hasMask = false;
 
-  private pose: PoseTracker | null = null;
-  private posePromise: Promise<void> | null = null;
-  private costumeLayer: CostumeLayer3D | null = null;
-
   private layer: ThreeLayer | null = null;
   private layerPromise: Promise<void> | null = null;
 
   private broken = new Set<string>();
 
   mirror = true;
-  sel: Selection = { lens: "none", filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true, costume: "none" };
-  status: RendererStatus = { face: "idle", segmentation: "idle", effects3d: "idle", pose: "idle", faces: 0, bodies: -1, shielded: false };
+  sel: Selection = { lens: "none", filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true };
+  status: RendererStatus = { face: "idle", segmentation: "idle", effects3d: "idle", faces: 0, shielded: false };
   onStatus?: (s: RendererStatus) => void;
 
   constructor(output: HTMLCanvasElement) {
@@ -89,7 +78,6 @@ export class MysticCamRenderer {
     this.segTex = this.g.texture();
     this.faceMaskTex = this.g.texture();
     this.overlayTex = this.g.texture();
-    this.costumeTex = this.g.texture();
     this.bgTex = this.g.texture();
     this.resize(output.width || 720, output.height || 1280);
   }
@@ -124,9 +112,7 @@ export class MysticCamRenderer {
       next.face !== this.status.face ||
       next.segmentation !== this.status.segmentation ||
       next.effects3d !== this.status.effects3d ||
-      next.pose !== this.status.pose ||
       next.faces !== this.status.faces ||
-      next.bodies !== this.status.bodies ||
       next.shielded !== this.status.shielded ||
       next.error !== this.status.error
     ) {
@@ -163,22 +149,6 @@ export class MysticCamRenderer {
       });
   }
 
-  /** Pose tracking and the 3D costume models load together; ready once both are in. */
-  private ensurePose() {
-    if (this.posePromise) return;
-    this.setStatus({ pose: "loading" });
-    this.posePromise = Promise.all([PoseTracker.create(), import("./three/costumes3d")])
-      .then(([p, m]) => {
-        this.pose = p;
-        this.costumeLayer = new m.CostumeLayer3D();
-        this.setStatus({ pose: "ready" });
-      })
-      .catch((e: Error) => {
-        this.posePromise = null;
-        this.setStatus({ pose: "error", error: `Costume tracking failed to load: ${e.message}` });
-      });
-  }
-
   private ensureLayer() {
     if (this.layerPromise) return;
     this.setStatus({ effects3d: "loading" });
@@ -198,7 +168,6 @@ export class MysticCamRenderer {
     if (this.status.face === "error") this.setStatus({ face: "idle", error: undefined });
     if (this.status.segmentation === "error") this.setStatus({ segmentation: "idle", error: undefined });
     if (this.status.effects3d === "error") this.setStatus({ effects3d: "idle", error: undefined });
-    if (this.status.pose === "error") this.setStatus({ pose: "idle", error: undefined });
   }
 
   private viewport(video: HTMLVideoElement): Viewport {
@@ -270,24 +239,6 @@ export class MysticCamRenderer {
         cur = out;
       }
     }
-
-    // ---- costume, under the mask so collars tuck beneath helmets and hoods
-    const costume = COSTUMES_BY_ID.get(this.sel.costume) ?? COSTUMES_BY_ID.get("none")!;
-    let bodies = -1;
-    if (costume.id !== "none") {
-      if (this.status.pose !== "error") this.ensurePose();
-      const found: Body[] = this.pose ? this.pose.detect(video, vp) : [];
-      if (this.pose) bodies = 0;
-      this.costumeLayer?.setCostume(costume.id);
-      if (this.costumeLayer?.render(found, video, W, H, t)) {
-        bodies = found.length;
-        g.upload(this.costumeTex, this.costumeLayer.canvas, true);
-        const out = other();
-        g.draw(g.program("overlay", OVERLAY_FS), out, { u_src: cur.tex, u_overlay: this.costumeTex }, { u_res: [W, H], u_mirror: 0 });
-        cur = out;
-      }
-    }
-    this.setStatus({ bodies });
 
     // ---- mask (3D mesh mask / helmet / mosaic), composited before the filter
     let covered = false;
@@ -394,8 +345,6 @@ export class MysticCamRenderer {
   dispose() {
     this.tracker?.close();
     this.segmenter?.close();
-    this.pose?.close();
-    this.costumeLayer?.dispose();
     this.layer?.dispose();
     this.g.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }

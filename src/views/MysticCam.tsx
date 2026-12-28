@@ -30,7 +30,6 @@ import { MysticCamRenderer, type RendererStatus, type Selection } from "@/engine
 import { DEFAULT_LENS, LENSES, LENSES_BY_ID } from "@/engines/camera/lenses";
 import { FILTERS, FILTERS_BY_ID } from "@/engines/camera/filters";
 import { BACKGROUNDS, BACKGROUNDS_BY_ID } from "@/engines/camera/backgrounds";
-import { COSTUMES } from "@/engines/camera/costumes";
 import {
   canRecordVideo,
   canShareFile,
@@ -43,10 +42,10 @@ import {
 } from "@/engines/camera/capture";
 
 type CamState = "idle" | "starting" | "live" | "denied" | "unsupported" | "error";
-type Tab = "lenses" | "filters" | "backgrounds" | "costumes";
-const TAB_ORDER: Tab[] = ["lenses", "filters", "backgrounds", "costumes"];
+type Tab = "lenses" | "filters" | "backgrounds";
+const TAB_ORDER: Tab[] = ["lenses", "filters", "backgrounds"];
 const START_SEL: Selection = {
-  lens: DEFAULT_LENS, filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true, costume: "none",
+  lens: DEFAULT_LENS, filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true,
 };
 /** What the reset button returns to: like the start, but with no mask. */
 const RESET_SEL: Selection = { ...START_SEL, lens: "none" };
@@ -69,14 +68,12 @@ const ITEMS: Record<Tab, Item[]> = {
   lenses: LENSES.map((l) => ({ id: l.id, name: l.name, visual: { emoji: l.emoji, swatch: l.swatch } })),
   filters: FILTERS.map((f) => ({ id: f.id, name: f.name, visual: { swatch: f.swatch } })),
   backgrounds: BACKGROUNDS.map((b) => ({ id: b.id, name: b.name, visual: { swatch: b.swatch } })),
-  costumes: COSTUMES.map((c) => ({ id: c.id, name: c.name, visual: { emoji: c.emoji, swatch: c.swatch } })),
 };
 
-const TAB_KEY: Record<Tab, keyof Pick<Selection, "lens" | "filter" | "background" | "costume">> = {
+const TAB_KEY: Record<Tab, keyof Pick<Selection, "lens" | "filter" | "background">> = {
   lenses: "lens",
   filters: "filter",
   backgrounds: "background",
-  costumes: "costume",
 };
 
 export default function MysticCam() {
@@ -111,7 +108,7 @@ export default function MysticCam() {
   const [flash, setFlash] = useState(false);
   const [toast, setToast] = useState("");
   const [notice, setNotice] = useState("");
-  const [status, setStatus] = useState<RendererStatus>({ face: "idle", segmentation: "idle", effects3d: "idle", pose: "idle", faces: 0, bodies: -1, shielded: false });
+  const [status, setStatus] = useState<RendererStatus>({ face: "idle", segmentation: "idle", effects3d: "idle", faces: 0, shielded: false });
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [review, setReview] = useState<Capture | null>(null);
   const [captionDraft, setCaptionDraft] = useState("");
@@ -455,7 +452,7 @@ export default function MysticCam() {
         e.preventDefault();
         const i = TAB_ORDER.indexOf(tab);
         setTab(TAB_ORDER[(i + (e.key === "ArrowDown" ? 1 : -1) + TAB_ORDER.length) % TAB_ORDER.length]);
-      } else if (["1", "2", "3", "4"].includes(e.key)) setTab(TAB_ORDER[Number(e.key) - 1]);
+      } else if (["1", "2", "3"].includes(e.key)) setTab(TAB_ORDER[Number(e.key) - 1]);
       else if ((e.key === "r" || e.key === "R") && !e.ctrlKey && !e.metaKey && !e.altKey) resetAll();
       else if ((e.key === " " || e.key === "Enter") && el === document.body) { e.preventDefault(); onShutterClick(); }
     };
@@ -484,8 +481,6 @@ export default function MysticCam() {
     if (lens.needsFace && status.face === "loading") chips.push({ text: "Loading face tracking…", tone: "info" });
     if (lens.fx && status.effects3d === "loading") chips.push({ text: "Loading masks…", tone: "info" });
     if (bg.mode !== 0 && status.segmentation === "loading") chips.push({ text: "Loading background effects…", tone: "info" });
-    if (sel.costume !== "none" && status.pose === "loading") chips.push({ text: "Loading costume tracking…", tone: "info" });
-    if (sel.costume !== "none" && status.pose === "ready" && status.bodies === 0) chips.push({ text: "Step back so your shoulders are in view", tone: "warn" });
     if (status.error) chips.push({ text: status.error, tone: "error", retry: true });
   }
 
@@ -493,14 +488,13 @@ export default function MysticCam() {
     { id: "lenses", label: "Masks" },
     { id: "filters", label: "Filters" },
     { id: "backgrounds", label: "Backgrounds" },
-    { id: "costumes", label: "Costumes" },
   ];
 
   const clipPct = Math.min(1, elapsed / MAX_CLIP_SECONDS);
 
   return (
     <div className="theme-creative force-light relative h-[100dvh] overflow-hidden bg-black text-surface">
-      <h1 className="sr-only">Mystic Cam: privacy camera with full-face masks, filters, backgrounds and costumes</h1>
+      <h1 className="sr-only">Mystic Cam: privacy camera with full-face masks, filters and backgrounds</h1>
 
       {/* ------------------------------------------------ stage: fills the whole screen */}
       <div
