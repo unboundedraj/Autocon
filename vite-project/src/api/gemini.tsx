@@ -1,5 +1,5 @@
 // src/api/gemini.js
-const API_KEY = import.meta.env.VITE_GEMINI_API_KEY;
+const API_KEY = process.env.VITE_GEMINI_API_KEY;
 
 export const getWordMeaning = async (word: string) => {
   const maxRetries = 3;

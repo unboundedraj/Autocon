@@ -3,8 +3,8 @@
 // to anyone who loads the site. Move the call behind a server proxy before
 // deploying publicly.
 
-const API_KEY = import.meta.env.VITE_GROQ_API_KEY as string | undefined;
-const MODEL = (import.meta.env.VITE_GROQ_MODEL as string | undefined) || "openai/gpt-oss-120b";
+const API_KEY = process.env.VITE_GROQ_API_KEY;
+const MODEL = process.env.VITE_GROQ_MODEL || "openai/gpt-oss-120b";
 const ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 
 export const TWEET_LIMIT = 280;

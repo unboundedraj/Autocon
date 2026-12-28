@@ -1,3 +1,5 @@
+"use client";
+
 import React, { useMemo, useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
 

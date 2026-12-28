@@ -1,5 +1,7 @@
+"use client";
+
 import React, { useState } from "react";
-import { getWordMeaning } from "../api/gemini.tsx";
+import { getWordMeaning } from "../api/gemini";
 import domtoimage from 'dom-to-image';
 
 

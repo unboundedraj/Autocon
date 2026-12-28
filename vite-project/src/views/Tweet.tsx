@@ -1,5 +1,7 @@
+"use client";
+
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import Link from "next/link";
 import { ArrowLeft, Check, Copy, Loader2, RefreshCw, Send, Sparkles, Zap } from "lucide-react";
 import { generateTweet, TWEET_LIMIT } from "../api/groq";
 
@@ -68,15 +70,15 @@ export default function Tweet() {
     <div className="theme-creative min-h-screen">
       <header className="border-b-[3px] border-ink bg-surface">
         <nav aria-label="Main" className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <Link to="/" className="flex items-center gap-2" aria-label="Unbounded Raj home">
+          <Link href="/" className="flex items-center gap-2" aria-label="Unbounded Raj home">
             <span className="grid size-10 place-items-center rounded-lg border-[3px] border-ink bg-warning shadow-pop-sm">
               <Zap aria-hidden className="size-5" strokeWidth={2.5} />
             </span>
             <span className="font-display text-t24 tracking-wide">Unbounded Raj</span>
           </Link>
-          <a href="/#tools" className="inline-flex items-center gap-1 text-sm font-semibold underline-offset-4 hover:underline">
+          <Link href="/#tools" className="inline-flex items-center gap-1 text-sm font-semibold underline-offset-4 hover:underline">
             <ArrowLeft aria-hidden className="size-4" /> All tools
-          </a>
+          </Link>
         </nav>
       </header>
 

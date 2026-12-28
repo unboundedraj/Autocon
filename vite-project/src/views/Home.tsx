@@ -1,4 +1,6 @@
-import { Link } from "react-router-dom";
+"use client";
+
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -85,7 +87,7 @@ function Nav() {
   return (
     <header className="sticky top-0 z-40 border-b-[3px] border-ink bg-surface">
       <nav aria-label="Main" className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-        <Link to="/" className="flex items-center gap-2" aria-label="Unbounded Raj home">
+        <Link href="/" className="flex items-center gap-2" aria-label="Unbounded Raj home">
           <span className="grid size-10 place-items-center rounded-lg border-[3px] border-ink bg-warning shadow-pop-sm">
             <Zap aria-hidden className="size-5" strokeWidth={2.5} />
           </span>
@@ -169,7 +171,7 @@ function HeroVisual() {
           <p className="text-center font-display text-t24 leading-none sm:text-t32">
             Ideas are cheap.
             <br />
-            <span className="text-surface [text-shadow:2px_2px_0_#111827]">Shipping isn't.</span>
+            <span className="text-surface [text-shadow:2px_2px_0_#111827]">Shipping isn&rsquo;t.</span>
           </p>
         </div>
         <div className="mt-3 flex items-center justify-between text-xs font-semibold">
@@ -293,7 +295,7 @@ function ToolCard({ tool }: { tool: Tool }) {
 
   return (
     <Link
-      to={tool.path}
+      href={tool.path}
       className={`${base} shadow-pop transition-transform duration-150 hover:-translate-y-1 hover:rotate-[-0.6deg] hover:shadow-pop-lg active:translate-y-0.5 active:shadow-pop-sm`}
     >
       {inner}
@@ -356,7 +358,7 @@ function EngineCard({ engine }: { engine: Engine }) {
   const base = "group flex h-full flex-col rounded-2xl border-[3px] border-ink bg-surface p-5";
   return live ? (
     <Link
-      to={engine.path!}
+      href={engine.path!}
       className={`${base} shadow-pop transition-transform duration-150 hover:-translate-y-1 hover:shadow-pop-lg active:translate-y-0.5 active:shadow-pop-sm`}
     >
       {body}
@@ -400,7 +402,7 @@ function HowItWorks() {
     <section id="how" className="scroll-mt-20 border-b-[3px] border-ink">
       <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
         <p className="text-sm font-bold uppercase tracking-widest text-danger">How it works</p>
-        <h2 className="mt-2 text-[clamp(44px,6vw,72px)] uppercase">Three steps. That's it.</h2>
+        <h2 className="mt-2 text-[clamp(44px,6vw,72px)] uppercase">Three steps. That&rsquo;s it.</h2>
         <ol className="mt-12 grid gap-8 md:grid-cols-3">
           {steps.map((s, idx) => {
             const Icon = s.icon;

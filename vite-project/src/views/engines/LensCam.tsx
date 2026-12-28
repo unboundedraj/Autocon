@@ -1,5 +1,8 @@
+"use client";
+/* eslint-disable @next/next/no-img-element -- captures are local blob: URLs; next/image has nothing to optimise */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import Link from "next/link";
 import {
   ArrowLeft,
   Camera,
@@ -497,7 +500,7 @@ export default function LensCam() {
 
         {/* top bar */}
         <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2.5 pt-[max(10px,env(safe-area-inset-top))]">
-          <Link to="/#engines" aria-label="Back to engines" className="cam-btn">
+          <Link href="/#engines" aria-label="Back to engines" className="cam-btn">
             <ArrowLeft className="size-4" strokeWidth={2.5} />
           </Link>
           <div className="flex flex-col gap-1.5">
@@ -643,7 +646,7 @@ export default function LensCam() {
                 <>
                   <h2 className="text-t32 uppercase">Camera blocked</h2>
                   <p className="mt-2 text-sm leading-relaxed text-muted">
-                    Allow camera access for this site in your browser's address bar or site settings, then try again.
+                    Allow camera access for this site in your browser&rsquo;s address bar or site settings, then try again.
                   </p>
                   <button type="button" onClick={() => startCamera(facing)} className="btn-pop mt-6 w-full justify-center bg-warning">
                     <RefreshCw aria-hidden className="size-5" /> Try again
