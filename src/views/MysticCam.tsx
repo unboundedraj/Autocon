@@ -362,7 +362,10 @@ export default function MysticCam() {
           .shutter{width:46px;height:46px;border:4px solid #fff;box-sizing:border-box;background:rgba(255,255,255,.25)}
           .shutter:active{transform:scale(.92)}
           .back{position:fixed;top:8px;right:8px;width:30px;height:30px;background:rgba(17,24,39,.65);color:#fff;font:600 14px system-ui}
-          button:focus-visible{outline:3px solid #fbbf24;outline-offset:2px}`;
+          button:focus-visible{outline:3px solid #fbbf24;outline-offset:2px}
+          /* Video only until the pointer is over the window (or a control has keyboard focus / was tapped) */
+          .bar,.back{opacity:0;pointer-events:none;transition:opacity .18s ease}
+          body:hover .bar,body:hover .back,body:focus-within .bar,body:focus-within .back,body.touch .bar,body.touch .back{opacity:1;pointer-events:auto}`;
         d.head.append(style);
         const v = d.createElement("video");
         v.muted = true;
@@ -384,6 +387,13 @@ export default function MysticCam() {
         back.setAttribute("aria-label", "Back to tab");
         back.onclick = () => { window.focus(); closePip(); };
         d.body.append(v, bar, back);
+        // Touch screens have no hover: a tap reveals the controls for a few seconds.
+        let touchTimer = 0;
+        d.addEventListener("touchstart", () => {
+          d.body.classList.add("touch");
+          w.clearTimeout(touchTimer);
+          touchTimer = w.setTimeout(() => d.body.classList.remove("touch"), 3000);
+        }, { passive: true });
         w.addEventListener("pagehide", () => { if (pipWinRef.current === w) closePip(); });
         pipWinRef.current = w;
       } else {
