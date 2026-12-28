@@ -47,9 +47,12 @@ import {
 type CamState = "idle" | "starting" | "live" | "denied" | "unsupported" | "error";
 type Tab = "lenses" | "filters" | "backgrounds";
 
-/** Classic video picture-in-picture: a floating, chrome-free video of the filtered camera. */
+/** Document Picture-in-Picture (Chrome/Edge 116+): a small always-on-top window we can fill with our own UI. */
+type DocPiP = { requestWindow: (o: { width: number; height: number }) => Promise<Window> };
+const docPiP = (): DocPiP | null =>
+  typeof window !== "undefined" && "documentPictureInPicture" in window ? (window as unknown as { documentPictureInPicture: DocPiP }).documentPictureInPicture : null;
 const pipSupported = () =>
-  typeof document !== "undefined" && (document.pictureInPictureEnabled || "webkitSetPresentationMode" in HTMLVideoElement.prototype);
+  !!docPiP() || (typeof document !== "undefined" && (document.pictureInPictureEnabled || "webkitSetPresentationMode" in HTMLVideoElement.prototype));
 const TAB_ORDER: Tab[] = ["lenses", "filters", "backgrounds"];
 const START_SEL: Selection = {
   lens: DEFAULT_LENS, filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true, gestures: true,
@@ -100,9 +103,12 @@ export default function MysticCam() {
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   const fxLabelTimer = useRef<number | undefined>(undefined);
-  // Picture-in-picture: a hidden video playing the canvas stream, floated by the browser.
+  // Picture-in-picture: the floating window (document PiP) or the hidden video (video PiP).
+  const pipWinRef = useRef<Window | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement>(null);
   const pipStreamRef = useRef<MediaStream | null>(null);
+  const warmStreamRef = useRef<MediaStream | null>(null);
+  const shutterRef = useRef<() => void>(() => {});
 
   const [cam, setCam] = useState<CamState>(() => (hasWebGL2() ? "idle" : "error"));
   const [camError, setCamError] = useState(() => (hasWebGL2() ? "" : NO_WEBGL));
@@ -238,14 +244,18 @@ export default function MysticCam() {
     return () => ro.disconnect();
   }, []);
 
-  // Render loop. While picture-in-picture is open the tab may be hidden, which pauses
-  // requestAnimationFrame, so frames are then driven by a timer instead.
+  // Render loop. While a picture-in-picture window is open the tab may be hidden, which pauses
+  // its requestAnimationFrame, so frames are then driven by the PiP window (or a timer).
   useEffect(() => {
     if (cam !== "live") return;
     let stopped = false;
     let cancel = () => {};
     const schedule = () => {
-      if (document.hidden && pipStreamRef.current) {
+      const w = pipWinRef.current;
+      if (w && !w.closed) {
+        const id = w.requestAnimationFrame((now) => loop(now));
+        cancel = () => w.cancelAnimationFrame(id);
+      } else if (document.hidden && pipStreamRef.current) {
         const id = window.setTimeout(() => loop(performance.now()), 33);
         cancel = () => window.clearTimeout(id);
       } else {
@@ -292,53 +302,111 @@ export default function MysticCam() {
   // ---------------------------------------------------------------- picture-in-picture
 
   const closePip = useCallback(() => {
+    const w = pipWinRef.current;
+    pipWinRef.current = null;
+    if (w && !w.closed) w.close();
     if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+    // The warmed-up video PiP stream stays attached for next time; only a document-PiP stream is stopped.
+    if (pipStreamRef.current && pipStreamRef.current !== warmStreamRef.current) pipStreamRef.current.getTracks().forEach((t) => t.stop());
     pipStreamRef.current = null;
     setPip(false);
   }, []);
 
-  // PiP must be requested inside the tap itself, and only once the video has frames, so the
-  // floating video is prepared as soon as the camera is live.
+  // Video PiP must be requested inside the tap itself, and only once the video has frames, so
+  // browsers without document PiP get the floating video prepared as soon as the camera is live.
   useEffect(() => {
-    if (cam !== "live" || !canPip) return;
+    if (cam !== "live" || !canPip || docPiP()) return;
     const v = pipVideoRef.current, canvas = canvasRef.current;
     if (!v || !canvas) return;
     const stream = canvas.captureStream(30);
+    warmStreamRef.current = stream;
     const ready = () => setPipVideoReady(true);
-    const left = () => {
-      pipStreamRef.current = null;
-      setPip(false);
-    };
     v.addEventListener("loadedmetadata", ready, { once: true });
-    v.addEventListener("leavepictureinpicture", left);
     v.srcObject = stream;
     v.play().catch(() => {});
     return () => {
       v.removeEventListener("loadedmetadata", ready);
-      v.removeEventListener("leavepictureinpicture", left);
       setPipVideoReady(false);
-      if (document.pictureInPictureElement === v) document.exitPictureInPicture().catch(() => {});
       stream.getTracks().forEach((t) => t.stop());
+      warmStreamRef.current = null;
       if (v.srcObject === stream) v.srcObject = null;
-      pipStreamRef.current = null;
     };
   }, [cam, canPip]);
 
-  // Leaving the camera (or the page) closes the floating video too.
+  // Leaving the camera (or the page) closes the floating window too.
   useEffect(() => {
     if (cam !== "live" && pipStreamRef.current) closePip();
   }, [cam, closePip]);
   useEffect(() => closePip, [closePip]);
 
   const openPip = async () => {
-    const v = pipVideoRef.current;
-    if (!v || !v.srcObject) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dp = docPiP();
+    const stream = dp ? canvas.captureStream(30) : warmStreamRef.current;
+    if (!stream) return;
+    pipStreamRef.current = stream;
+    const ratio = canvas.height / Math.max(1, canvas.width);
     try {
-      if (v.requestPictureInPicture) await v.requestPictureInPicture();
-      else (v as unknown as { webkitSetPresentationMode: (m: string) => void }).webkitSetPresentationMode("picture-in-picture");
-      pipStreamRef.current = v.srcObject as MediaStream;
+      if (dp) {
+        // A live mini window with the camera and a shutter button, like a video call's floating tile.
+        const w = await dp.requestWindow({ width: 300, height: Math.round(300 * ratio) });
+        const d = w.document;
+        d.title = "Mystic Cam";
+        const style = d.createElement("style");
+        style.textContent = `
+          html,body{margin:0;height:100%;background:#000;overflow:hidden}
+          video{width:100%;height:100%;object-fit:cover;display:block}
+          .bar{position:fixed;left:0;right:0;bottom:10px;display:flex;justify-content:center;gap:10px}
+          button{all:unset;cursor:pointer;display:grid;place-items:center;border-radius:999px}
+          .shutter{width:46px;height:46px;border:4px solid #fff;box-sizing:border-box;background:rgba(255,255,255,.25)}
+          .shutter:active{transform:scale(.92)}
+          .back{position:fixed;top:8px;right:8px;width:30px;height:30px;background:rgba(17,24,39,.65);color:#fff;font:600 14px system-ui}
+          button:focus-visible{outline:3px solid #fbbf24;outline-offset:2px}
+          /* Video only until the pointer is over the window (or a control has keyboard focus / was tapped) */
+          .bar,.back{opacity:0;pointer-events:none;transition:opacity .18s ease}
+          body:hover .bar,body:hover .back,body:focus-within .bar,body:focus-within .back,body.touch .bar,body.touch .back{opacity:1;pointer-events:auto}`;
+        d.head.append(style);
+        const v = d.createElement("video");
+        v.muted = true;
+        v.playsInline = true;
+        v.autoplay = true;
+        v.srcObject = stream;
+        const bar = d.createElement("div");
+        bar.className = "bar";
+        const shutter = d.createElement("button");
+        shutter.className = "shutter";
+        shutter.title = "Take photo";
+        shutter.setAttribute("aria-label", "Take photo");
+        shutter.onclick = () => shutterRef.current();
+        bar.append(shutter);
+        const back = d.createElement("button");
+        back.className = "back";
+        back.textContent = "⤢";
+        back.title = "Back to tab";
+        back.setAttribute("aria-label", "Back to tab");
+        back.onclick = () => { window.focus(); closePip(); };
+        d.body.append(v, bar, back);
+        // Touch screens have no hover: a tap reveals the controls for a few seconds.
+        let touchTimer = 0;
+        d.addEventListener("touchstart", () => {
+          d.body.classList.add("touch");
+          w.clearTimeout(touchTimer);
+          touchTimer = w.setTimeout(() => d.body.classList.remove("touch"), 3000);
+        }, { passive: true });
+        w.addEventListener("pagehide", () => { if (pipWinRef.current === w) closePip(); });
+        pipWinRef.current = w;
+      } else {
+        // Standard video picture-in-picture: the warmed-up floating video of the filtered camera.
+        const v = pipVideoRef.current!;
+        if (v.requestPictureInPicture) await v.requestPictureInPicture();
+        else (v as unknown as { webkitSetPresentationMode: (m: string) => void }).webkitSetPresentationMode("picture-in-picture");
+        v.addEventListener("leavepictureinpicture", () => closePip(), { once: true });
+      }
       setPip(true);
     } catch (e) {
+      pipStreamRef.current = null;
+      if (dp) stream.getTracks().forEach((t) => t.stop());
       setNotice(`Picture-in-picture isn't available here: ${(e as Error).message}`);
     }
   };
@@ -516,6 +584,11 @@ export default function MysticCam() {
     } else withTimer(shoot);
   };
 
+  // The picture-in-picture window's shutter calls the latest handler.
+  useEffect(() => {
+    shutterRef.current = onShutterClick;
+  });
+
   const onShutterDown = () => {
     if (mode !== "photo" || !videoSupported || recording) return;
     pressTimer.current = window.setTimeout(() => {
@@ -649,7 +722,7 @@ export default function MysticCam() {
                 type="button"
                 className="cam-btn"
                 onClick={() => (pip ? closePip() : openPip())}
-                disabled={cam !== "live" || !pipVideoReady}
+                disabled={cam !== "live" || (!docPiP() && !pipVideoReady)}
                 aria-pressed={pip}
                 aria-label={pip ? "Close picture-in-picture" : "Picture-in-picture"}
                 title={pip ? "Close picture-in-picture" : "Picture-in-picture: float the camera over other apps"}
