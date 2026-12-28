@@ -94,6 +94,7 @@ export default function MysticCam() {
   const suppressClick = useRef(false);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
+  const fxLabelTimer = useRef<number | undefined>(undefined);
 
   const [cam, setCam] = useState<CamState>(() => (hasWebGL2() ? "idle" : "error"));
   const [camError, setCamError] = useState(() => (hasWebGL2() ? "" : NO_WEBGL));
@@ -110,6 +111,8 @@ export default function MysticCam() {
   const [elapsed, setElapsed] = useState(0);
   const [flash, setFlash] = useState(false);
   const [toast, setToast] = useState("");
+  /** Name of the gesture effect that just fired; shown small at the bottom left. */
+  const [fxLabel, setFxLabel] = useState<{ text: string; n: number } | null>(null);
   const [notice, setNotice] = useState("");
   const [status, setStatus] = useState<RendererStatus>({ face: "idle", segmentation: "idle", effects3d: "idle", hands: "idle", faces: 0, shielded: false });
   const [guide, setGuide] = useState(false);
@@ -185,9 +188,9 @@ export default function MysticCam() {
     }
     r.onStatus = setStatus;
     r.fx.onTrigger = (kind) => {
-      setToast(FX_TITLE[kind]);
-      window.clearTimeout(toastTimer.current);
-      toastTimer.current = window.setTimeout(() => setToast(""), 1400);
+      setFxLabel((prev) => ({ text: FX_TITLE[kind], n: (prev?.n ?? 0) + 1 }));
+      window.clearTimeout(fxLabelTimer.current);
+      fxLabelTimer.current = window.setTimeout(() => setFxLabel(null), 2200);
     };
     rendererRef.current = r;
     // Development-only handle for driving the camera from tests and the console.
@@ -686,6 +689,16 @@ export default function MysticCam() {
               ))}
             </div>
           </div>
+        )}
+
+        {fxLabel && (
+          <p
+            key={fxLabel.n}
+            aria-live="polite"
+            className="pointer-events-none absolute bottom-[205px] left-3 animate-pop-in font-display text-[clamp(22px,5vw,32px)] uppercase leading-none text-surface [text-shadow:2px_2px_0_#111827]"
+          >
+            {fxLabel.text}
+          </p>
         )}
 
         {toast && (
