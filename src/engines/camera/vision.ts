@@ -9,9 +9,25 @@ const FACE_MODEL =
 const SEGMENT_MODEL =
   "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
 
+// MediaPipe's WASM runtime writes routine status lines ("INFO: Created TensorFlow Lite XNNPACK
+// delegate…", glog-style "I0000 …"/"W0000 …") to stderr, which surfaces as console.error and shows
+// up as an error in Next's dev overlay/terminal. Downgrade just those lines to console.debug.
+const MEDIAPIPE_LOG = /^(INFO:|[IW]\d{4} \d{2}:\d{2}:\d{2})/;
+let consoleFiltered = false;
+function quietMediaPipeLogs() {
+  if (consoleFiltered) return;
+  consoleFiltered = true;
+  const error = console.error.bind(console);
+  console.error = (...args: unknown[]) => {
+    if (typeof args[0] === "string" && MEDIAPIPE_LOG.test(args[0])) console.debug(...args);
+    else error(...args);
+  };
+}
+
 let filesetPromise: Promise<{ mp: typeof import("@mediapipe/tasks-vision"); fileset: unknown }> | null = null;
 
 function loadFileset() {
+  quietMediaPipeLogs();
   filesetPromise ??= (async () => {
     const mp = await import("@mediapipe/tasks-vision");
     const fileset = await mp.FilesetResolver.forVisionTasks(WASM_BASE);
