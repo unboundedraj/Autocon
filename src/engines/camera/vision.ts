@@ -1,11 +1,13 @@
-// Lazy-loaded MediaPipe face tracking and person segmentation.
+// Lazy-loaded MediaPipe face tracking, hand gestures and person segmentation.
 // The WASM version must match the installed @mediapipe/tasks-vision (pinned in package.json).
-import type { FaceLandmarker, FaceLandmarkerResult, ImageSegmenter } from "@mediapipe/tasks-vision";
+import type { FaceLandmarker, FaceLandmarkerResult, GestureRecognizer, ImageSegmenter } from "@mediapipe/tasks-vision";
 
 const MP_VERSION = "1.5.0";
 const WASM_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/wasm`;
 const FACE_MODEL =
   "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const GESTURE_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/latest/gesture_recognizer.task";
 const SEGMENT_MODEL =
   "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
 
@@ -103,6 +105,23 @@ export type Face = {
   smile: number; // 0..1
   browUp: number; // 0..1
   pucker: number; // 0..1
+  /** Expression for animated avatars, in the canonical face frame (+x = the subject's left). */
+  expr: Expression;
+};
+
+export type Expression = {
+  blinkL: number; // subject's left eye (canonical +x), 0 open … 1 shut
+  blinkR: number;
+  lookX: number; // gaze toward canonical +x, -1..1
+  lookY: number; // gaze up, -1..1
+  jaw: number; // 0..1
+  smile: number;
+  frown: number;
+  pucker: number;
+  browUp: number;
+  browDown: number;
+  cheekPuff: number;
+  squint: number;
 };
 
 // Face-oval contour from the MediaPipe face mesh topology.
@@ -189,6 +208,20 @@ function toFace(
     smile: blend ? (bs("mouthSmileLeft") + bs("mouthSmileRight")) / 2 : 0,
     browUp: blend ? bs("browInnerUp") : 0,
     pucker: blend ? bs("mouthPucker") : 0,
+    expr: {
+      blinkL: bs("eyeBlinkLeft"),
+      blinkR: bs("eyeBlinkRight"),
+      lookX: (bs("eyeLookOutLeft") + bs("eyeLookInRight") - bs("eyeLookInLeft") - bs("eyeLookOutRight")) / 2,
+      lookY: (bs("eyeLookUpLeft") + bs("eyeLookUpRight") - bs("eyeLookDownLeft") - bs("eyeLookDownRight")) / 2,
+      jaw: blend ? Math.min(1, bs("jawOpen") * 1.3) : Math.min(1, lipGap * 6),
+      smile: (bs("mouthSmileLeft") + bs("mouthSmileRight")) / 2,
+      frown: (bs("mouthFrownLeft") + bs("mouthFrownRight")) / 2,
+      pucker: Math.max(bs("mouthPucker"), bs("mouthFunnel")),
+      browUp: Math.max(bs("browInnerUp"), (bs("browOuterUpLeft") + bs("browOuterUpRight")) / 2),
+      browDown: (bs("browDownLeft") + bs("browDownRight")) / 2,
+      cheekPuff: bs("cheekPuff"),
+      squint: (bs("eyeSquintLeft") + bs("eyeSquintRight")) / 2,
+    },
   };
 }
 
@@ -238,6 +271,56 @@ export class FaceTracker {
   close() {
     this.landmarker?.close();
     this.landmarker = null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Hands and gestures
+
+/** A tracked hand in canvas space: 21 landmarks (MediaPipe hand topology) and its canned gesture. */
+export type Hand = { pts: Pt[]; gesture: string; score: number };
+
+export class HandTracker {
+  private recognizer: GestureRecognizer | null = null;
+  private clock = makeClock();
+  private lastVideoTime = -1;
+  private frame = 0;
+  private last: { landmarks: { x: number; y: number }[][]; gestures: { categoryName: string; score: number }[][] } = { landmarks: [], gestures: [] };
+
+  static async create(): Promise<HandTracker> {
+    const { mp, fileset } = await loadFileset();
+    const t = new HandTracker();
+    t.recognizer = await withGpuFallback((delegate) =>
+      mp.GestureRecognizer.createFromOptions(fileset as never, {
+        baseOptions: { modelAssetPath: GESTURE_MODEL, delegate },
+        runningMode: "VIDEO",
+        numHands: 2,
+        minHandDetectionConfidence: 0.5,
+        minHandPresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      }),
+    );
+    return t;
+  }
+
+  /** Runs on every other camera frame (hands change slower than faces; saves battery). */
+  detect(video: HTMLVideoElement, vp: Viewport): Hand[] {
+    if (!this.recognizer || video.readyState < 2) return [];
+    if (video.currentTime !== this.lastVideoTime) {
+      this.lastVideoTime = video.currentTime;
+      if (this.frame++ % 2 === 0) this.last = this.recognizer.recognizeForVideo(video, this.clock());
+    }
+    const { crop, w, h, mirror } = vp;
+    return this.last.landmarks.map((lm, i) => ({
+      pts: lm.map((l) => ({ x: (((mirror ? 1 - l.x : l.x) - crop.x) / crop.w) * w, y: ((l.y - crop.y) / crop.h) * h })),
+      gesture: this.last.gestures[i]?.[0]?.categoryName ?? "None",
+      score: this.last.gestures[i]?.[0]?.score ?? 0,
+    }));
+  }
+
+  close() {
+    this.recognizer?.close();
+    this.recognizer = null;
   }
 }
 

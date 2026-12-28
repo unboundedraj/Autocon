@@ -108,6 +108,20 @@ void main() {
   outColor = vec4(c * (1.0 - ov.a) + ov.rgb, 1.0);
 }`;
 
+/** Premultiplied effect layer composited behind the person (uses the segmentation mask). */
+export const BEHIND_FS = COMMON + CAMERA_MAP + /* glsl */ `
+uniform sampler2D u_src;
+uniform sampler2D u_overlay;
+uniform sampler2D u_mask;
+uniform float u_hasMask;
+void main() {
+  vec3 c = texture(u_src, vUv).rgb;
+  vec4 ov = texture(u_overlay, vUv);
+  float person = u_hasMask > 0.5 ? smoothstep(0.3, 0.75, texture(u_mask, camUv(vUv)).r) : 0.0;
+  float k = 1.0 - person;
+  outColor = vec4(c * (1.0 - ov.a * k) + ov.rgb * k, 1.0);
+}`;
+
 /** Privacy shield: coarse pixelation + dimming of the whole frame. */
 export const PRIVACY_FS = COMMON + /* glsl */ `
 uniform sampler2D u_src;

@@ -12,6 +12,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { CANON_INDICES, CANON_POSITIONS, CANON_UVS } from "./canonicalFace";
 import { EYE_A, EYE_B, FACE_OVAL, LIPS_INNER, MASKS, hoodMaterial, mouthMaterial } from "./masks";
 import { HELMETS, buildHood } from "./helmets";
+import { AVATARS, type Avatar } from "./avatars";
 import type { Face, Viewport } from "../vision";
 
 const FOV = 63; // MediaPipe face-geometry default vertical field of view
@@ -66,6 +67,7 @@ type Slot = {
   mouthMesh: THREE.Mesh;
   mouthPositions: Float32Array;
   headwear: THREE.Object3D | null;
+  avatar: Avatar | null;
 };
 
 export class ThreeLayer {
@@ -158,7 +160,7 @@ export class ThreeLayer {
     mouthMesh.frustumCulled = false;
     mouthMesh.visible = false;
     this.maskScene.add(mouthMesh);
-    return { anchor, maskMesh, positions, mouthMesh, mouthPositions, headwear: null };
+    return { anchor, maskMesh, positions, mouthMesh, mouthPositions, headwear: null, avatar: null };
   }
 
   /** Materials don't free their textures on dispose(); do it explicitly. */
@@ -186,6 +188,7 @@ export class ThreeLayer {
     this.hood = hood;
     const mask = MASKS[id];
     const helmet = HELMETS[id];
+    const avatar = AVATARS[id];
 
     const oldMat = this.maskMat;
     const oldMouth = this.mouthMat;
@@ -198,12 +201,16 @@ export class ThreeLayer {
         s.anchor.remove(s.headwear);
         this.disposeObject(s.headwear, oldMat);
         s.headwear = null;
+        s.avatar = null;
       }
       if (this.maskMat) s.maskMesh.material = this.maskMat;
       // A painted mouth replaces the sealed mouth fan.
       s.maskMesh.geometry.setIndex(new THREE.BufferAttribute(this.mouthMat ? this.openIndices : this.indices, 1));
       if (this.mouthMat) s.mouthMesh.material = this.mouthMat;
-      if (helmet) s.headwear = helmet();
+      if (avatar) {
+        s.avatar = avatar();
+        s.headwear = s.avatar.root;
+      } else if (helmet) s.headwear = helmet();
       else if (mask && (hood || mask.extras)) {
         const g = new THREE.Group();
         if (hood) g.add(buildHood(hoodMaterial(mask, this.maskMat!)));
@@ -288,6 +295,7 @@ export class ThreeLayer {
         s.anchor.matrix.fromArray(f.matrix);
         s.anchor.matrixWorldNeedsUpdate = true;
       }
+      s.avatar?.update(f.expr, t);
 
       if (s.maskMesh.visible) {
         // Face outline centre, used to inflate the mask outward.

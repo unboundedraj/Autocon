@@ -12,6 +12,7 @@ import {
   Flashlight,
   FlashlightOff,
   Grid3x3,
+  Hand,
   ImagePlus,
   Images,
   Loader2,
@@ -30,6 +31,7 @@ import { MysticCamRenderer, type RendererStatus, type Selection } from "@/engine
 import { DEFAULT_LENS, LENSES, LENSES_BY_ID } from "@/engines/camera/lenses";
 import { FILTERS, FILTERS_BY_ID } from "@/engines/camera/filters";
 import { BACKGROUNDS, BACKGROUNDS_BY_ID } from "@/engines/camera/backgrounds";
+import { FX_TITLE, GESTURE_GUIDE } from "@/engines/camera/effects";
 import {
   canRecordVideo,
   canShareFile,
@@ -45,7 +47,7 @@ type CamState = "idle" | "starting" | "live" | "denied" | "unsupported" | "error
 type Tab = "lenses" | "filters" | "backgrounds";
 const TAB_ORDER: Tab[] = ["lenses", "filters", "backgrounds"];
 const START_SEL: Selection = {
-  lens: DEFAULT_LENS, filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true,
+  lens: DEFAULT_LENS, filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true, gestures: true,
 };
 /** What the reset button returns to: like the start, but with no mask. */
 const RESET_SEL: Selection = { ...START_SEL, lens: "none" };
@@ -91,6 +93,7 @@ export default function MysticCam() {
   const pressTimer = useRef<number | null>(null);
   const suppressClick = useRef(false);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
 
   const [cam, setCam] = useState<CamState>(() => (hasWebGL2() ? "idle" : "error"));
   const [camError, setCamError] = useState(() => (hasWebGL2() ? "" : NO_WEBGL));
@@ -108,7 +111,8 @@ export default function MysticCam() {
   const [flash, setFlash] = useState(false);
   const [toast, setToast] = useState("");
   const [notice, setNotice] = useState("");
-  const [status, setStatus] = useState<RendererStatus>({ face: "idle", segmentation: "idle", effects3d: "idle", faces: 0, shielded: false });
+  const [status, setStatus] = useState<RendererStatus>({ face: "idle", segmentation: "idle", effects3d: "idle", hands: "idle", faces: 0, shielded: false });
+  const [guide, setGuide] = useState(false);
   const [captures, setCaptures] = useState<Capture[]>([]);
   const [review, setReview] = useState<Capture | null>(null);
   const [captionDraft, setCaptionDraft] = useState("");
@@ -180,7 +184,14 @@ export default function MysticCam() {
       return;
     }
     r.onStatus = setStatus;
+    r.fx.onTrigger = (kind) => {
+      setToast(FX_TITLE[kind]);
+      window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => setToast(""), 1400);
+    };
     rendererRef.current = r;
+    // Development-only handle for driving the camera from tests and the console.
+    if (process.env.NODE_ENV !== "production") (window as unknown as { __mysticCam?: MysticCamRenderer }).__mysticCam = r;
     return () => {
       r.dispose();
       rendererRef.current = null;
@@ -268,11 +279,30 @@ export default function MysticCam() {
 
   // ---------------------------------------------------------------- selection
 
-  const toastTimer = useRef<number | undefined>(undefined);
   const showToast = (text: string) => {
     setToast(text);
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(""), 1200);
+  };
+
+  // Show the gesture guide once hand tracking is ready (and whenever gestures are switched on).
+  const guideTimer = useRef(0);
+  const openGuide = useCallback(() => {
+    setGuide(true);
+    window.clearTimeout(guideTimer.current);
+    guideTimer.current = window.setTimeout(() => setGuide(false), 6000);
+  }, []);
+  const guidedOnce = useRef(false);
+  useEffect(() => {
+    if (status.hands === "ready" && !guidedOnce.current) {
+      guidedOnce.current = true;
+      openGuide();
+    }
+  }, [status.hands, openGuide]);
+  const toggleGestures = () => {
+    setSel((s) => ({ ...s, gestures: !s.gestures }));
+    if (!sel.gestures) openGuide();
+    else setGuide(false);
   };
 
   const choose = (t: Tab, id: string) => {
@@ -481,6 +511,7 @@ export default function MysticCam() {
     if (lens.needsFace && status.face === "loading") chips.push({ text: "Loading face tracking…", tone: "info" });
     if (lens.fx && status.effects3d === "loading") chips.push({ text: "Loading masks…", tone: "info" });
     if (bg.mode !== 0 && status.segmentation === "loading") chips.push({ text: "Loading background effects…", tone: "info" });
+    if (sel.gestures && status.hands === "loading") chips.push({ text: "Loading hand gestures…", tone: "info" });
     if (status.error) chips.push({ text: status.error, tone: "error", retry: true });
   }
 
@@ -563,6 +594,17 @@ export default function MysticCam() {
                 </span>
               )}
             </button>
+            <button
+              type="button"
+              className="cam-btn"
+              onClick={toggleGestures}
+              aria-pressed={sel.gestures}
+              aria-label={`Hand gesture effects: ${sel.gestures ? "on" : "off"}`}
+              title="Hand gesture effects"
+            >
+              <Hand className="size-4" strokeWidth={2.5} />
+              {!sel.gestures && <span aria-hidden className="absolute h-0.5 w-6 rotate-45 rounded bg-ink" />}
+            </button>
             <button type="button" className="cam-btn" onClick={() => setGrid((g) => !g)} aria-pressed={grid} aria-label="Grid lines">
               <Grid3x3 className="size-4" strokeWidth={2.5} />
             </button>
@@ -620,6 +662,25 @@ export default function MysticCam() {
         )}
 
         {/* selection toast */}
+        {guide && cam === "live" && (
+          <div className="absolute inset-x-3 bottom-[230px] mx-auto max-w-sm animate-pop-in rounded-xl border-2 border-ink bg-surface/95 p-3 text-ink shadow-pop-sm">
+            <div className="flex items-center justify-between">
+              <p className="font-display text-t20 uppercase tracking-wide">Try a gesture</p>
+              <button type="button" onClick={() => setGuide(false)} aria-label="Close gesture guide" className="grid size-7 place-items-center rounded-full hover:bg-ink/10">
+                <X className="size-4" />
+              </button>
+            </div>
+            <ul className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] leading-tight">
+              {GESTURE_GUIDE.map((g) => (
+                <li key={g.kind} className="flex items-center gap-1.5">
+                  <span aria-hidden className="text-lg">{g.emoji}</span>
+                  <span><span className="font-bold">{g.gesture}</span><br />{g.effect}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {toast && (
           <p
             aria-live="polite"

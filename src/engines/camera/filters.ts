@@ -375,6 +375,160 @@ vec3 effect(vec2 uv) {
   float e = (b - a) * 3.0 + 0.5;
   return mix(vec3(e), tex(uv) * 0.6 + vec3(0.3), 0.35) * vec3(1.02, 0.98, 0.94);
 }`),
+
+  // ---- added filters
+
+  f("cyberpunk", "Cyberpunk", "linear-gradient(135deg,#06b6d4,#d946ef)", `
+vec3 effect(vec2 uv) {
+  vec3 c = tex(uv);
+  // Soft glow from a few wide taps
+  vec3 glow = vec3(0.0);
+  for (int i = 0; i < 8; i++) {
+    float a = float(i) * 0.785;
+    glow += tex(uv + vec2(cos(a), sin(a)) * 9.0 / u_res);
+  }
+  glow /= 8.0;
+  float l = luma(c);
+  vec3 grade = mix(vec3(0.02, 0.2, 0.32), vec3(1.0, 0.25, 0.75), smoothstep(0.15, 0.85, l));
+  grade = mix(grade, vec3(0.7, 1.0, 1.0), smoothstep(0.85, 1.0, l));
+  vec3 o = mix(c, grade * (0.6 + l * 0.7), 0.75) + max(glow - 0.55, 0.0) * vec3(0.9, 0.4, 1.0) * 1.4;
+  return contrast(o, 1.12) * vignette(uv, 0.4);
+}`),
+
+  f("vaporwave", "Vaporwave", "linear-gradient(135deg,#f9a8d4,#67e8f9)", `
+vec3 effect(vec2 uv) {
+  vec2 off = vec2(2.5, 0.0) / u_res;
+  vec3 c = vec3(tex(uv - off).r, tex(uv).g, tex(uv + off).b);
+  float l = luma(c);
+  vec3 g = mix(vec3(0.42, 0.18, 0.65), vec3(1.0, 0.55, 0.8), l);
+  g = mix(g, vec3(0.45, 0.95, 1.0), smoothstep(0.7, 1.0, l));
+  float scan = 0.94 + 0.06 * sin(uv.y * u_res.y * 1.6);
+  return mix(c, g, 0.7) * scan + 0.03;
+}`),
+
+  f("sincity", "Sin City", "linear-gradient(135deg,#111827 50%,#dc2626 50%)", `
+vec3 effect(vec2 uv) {
+  vec3 c = tex(uv);
+  vec3 hsv = rgb2hsv(c);
+  float red = smoothstep(0.08, 0.02, min(hsv.x, 1.0 - hsv.x)) * smoothstep(0.35, 0.55, hsv.y);
+  float l = smoothstep(0.2, 0.8, luma(c));
+  vec3 bw = vec3(pow(l, 1.3));
+  return mix(bw, vec3(0.95, 0.05, 0.08) * (0.5 + hsv.z), red) * vignette(uv, 0.5);
+}`),
+
+  f("bloom", "Bloom", "radial-gradient(circle,#fff7ed,#fdba74)", `
+vec3 effect(vec2 uv) {
+  vec3 c = tex(uv);
+  vec3 acc = vec3(0.0);
+  float w = 0.0;
+  for (int i = 0; i < 12; i++) {
+    float a = float(i) * 0.5236;
+    for (int r = 1; r <= 2; r++) {
+      vec3 s = tex(uv + vec2(cos(a), sin(a)) * float(r) * 10.0 / u_res);
+      acc += max(s - 0.72, 0.0);
+      w += 1.0;
+    }
+  }
+  vec3 o = c * 0.94 + acc / w * 1.6 * vec3(1.0, 0.92, 0.82);
+  return saturate3(o, 1.08) * 1.02;
+}`),
+
+  f("halftone", "Halftone", "radial-gradient(circle,#111 30%,#fef3c7 32%)", `
+vec3 effect(vec2 uv) {
+  vec3 c = tex(uv);
+  vec3 cmy = 1.0 - c;
+  float k = min(cmy.r, min(cmy.g, cmy.b));
+  vec3 ink = vec3(0.0);
+  float cell = max(5.0, u_res.y / 160.0);
+  vec4 ang = vec4(0.26, 1.31, 0.0, 0.79);
+  vec4 amt = vec4(cmy - k, k);
+  vec3 paper = vec3(0.99, 0.97, 0.9);
+  vec3 col = paper;
+  for (int i = 0; i < 4; i++) {
+    float a = ang[i];
+    mat2 R = mat2(cos(a), -sin(a), sin(a), cos(a));
+    vec2 p = R * (uv * u_res) / cell;
+    vec2 g = fract(p) - 0.5;
+    float r = sqrt(amt[i]) * 0.62;
+    float dot_ = smoothstep(r + 0.06, r - 0.06, length(g));
+    vec3 inkc = i == 0 ? vec3(0.0, 0.68, 0.94) : i == 1 ? vec3(0.93, 0.0, 0.55) : i == 2 ? vec3(1.0, 0.9, 0.0) : vec3(0.08);
+    col *= mix(vec3(1.0), inkc, dot_);
+  }
+  return col;
+}`, false),
+
+  f("oilpaint", "Oil Paint", "linear-gradient(135deg,#b45309,#1d4ed8,#15803d)", `
+vec3 effect(vec2 uv) {
+  // Two-quadrant Kuwahara: pick the calmer side, giving flat painted strokes.
+  vec2 px = 2.0 / u_res;
+  vec3 m[4]; vec3 s[4];
+  for (int q = 0; q < 4; q++) { m[q] = vec3(0.0); s[q] = vec3(0.0); }
+  for (int j = 0; j <= 3; j++) for (int i = 0; i <= 3; i++) {
+    vec2 d = vec2(float(i), float(j)) * px;
+    vec3 a = tex(uv + vec2(-d.x, -d.y)), b = tex(uv + vec2(d.x, -d.y)), c = tex(uv + vec2(-d.x, d.y)), e = tex(uv + d);
+    m[0] += a; s[0] += a * a; m[1] += b; s[1] += b * b; m[2] += c; s[2] += c * c; m[3] += e; s[3] += e * e;
+  }
+  vec3 best = tex(uv); float bv = 1e9;
+  for (int q = 0; q < 4; q++) {
+    vec3 mu = m[q] / 16.0;
+    vec3 v = abs(s[q] / 16.0 - mu * mu);
+    float t = v.r + v.g + v.b;
+    if (t < bv) { bv = t; best = mu; }
+  }
+  return saturate3(best, 1.2);
+}`),
+
+  f("chromatic", "Chromatic", "linear-gradient(90deg,#ef4444,#22c55e,#3b82f6)", `
+vec3 effect(vec2 uv) {
+  vec2 d = uv - 0.5;
+  float k = 0.012 * length(d) * 2.0;
+  vec3 c = vec3(tex(uv - d * k * 1.5).r, tex(uv).g, tex(uv + d * k * 1.5).b);
+  return contrast(c, 1.06) * vignette(uv, 0.35);
+}`),
+
+  f("horror", "Horror", "linear-gradient(135deg,#1a2e1a,#3f3f2f)", `
+vec3 effect(vec2 uv) {
+  float flick = 0.88 + 0.12 * step(0.06, hash(vec2(floor(u_time * 12.0), 1.0)));
+  vec2 jit = vec2((hash(vec2(floor(u_time * 9.0), 3.0)) - 0.5) * 0.003, 0.0);
+  vec3 c = tex(uv + jit);
+  float l = luma(c);
+  vec3 g = mix(vec3(0.02, 0.04, 0.03), vec3(0.62, 0.7, 0.55), smoothstep(0.05, 0.9, l));
+  g += grain(uv, u_time) * 0.12;
+  // Dark smudges creeping in from the edges
+  vec2 q = uv - 0.5; q.x *= u_res.x / u_res.y;
+  float edge = smoothstep(0.3, 0.75, length(q) + (hash(floor(uv * 40.0)) - 0.5) * 0.05);
+  return g * flick * (1.0 - edge * 0.85);
+}`),
+
+  f("bloodmoon", "Blood Moon", "radial-gradient(circle,#fecaca,#7f1d1d 70%)", `
+vec3 effect(vec2 uv) {
+  float l = luma(tex(uv));
+  vec3 c = mix(vec3(0.05, 0.0, 0.01), vec3(0.85, 0.08, 0.06), smoothstep(0.05, 0.75, l));
+  c = mix(c, vec3(1.0, 0.75, 0.6), smoothstep(0.82, 1.0, l));
+  return c * vignette(uv, 0.6);
+}`),
+
+  f("ink", "Ink", "linear-gradient(135deg,#f5f0e6 60%,#111 60%)", `
+vec3 effect(vec2 uv) {
+  float e = sobel(uv, 1.2);
+  float l = luma(tex(uv));
+  vec3 paper = vec3(0.96, 0.93, 0.86) * (0.96 + 0.04 * hash(floor(uv * u_res / 3.0)));
+  float hatch = step(0.5, fract((uv.x + uv.y) * u_res.y / 7.0)) * smoothstep(0.45, 0.2, l);
+  float inkAmt = clamp(smoothstep(0.18, 0.5, e) + hatch * 0.55 + smoothstep(0.15, 0.05, l), 0.0, 1.0);
+  return mix(paper, vec3(0.07, 0.07, 0.1), inkAmt);
+}`, false),
+
+  f("watercolor", "Watercolor", "linear-gradient(135deg,#bae6fd,#fbcfe8,#fde68a)", `
+vec3 effect(vec2 uv) {
+  vec2 w = vec2(hash(floor(uv * 60.0)), hash(floor(uv * 60.0) + 7.0)) - 0.5;
+  vec3 c = tex(uv + w * 4.0 / u_res);
+  vec3 b = (tex(uv + vec2(4.0, 0.0) / u_res) + tex(uv - vec2(4.0, 0.0) / u_res) + tex(uv + vec2(0.0, 4.0) / u_res) + tex(uv - vec2(0.0, 4.0) / u_res)) * 0.25;
+  vec3 col = floor(mix(c, b, 0.5) * 6.0 + 0.5) / 6.0;
+  float edge = smoothstep(0.25, 0.6, sobel(uv, 2.0));
+  vec3 paper = vec3(0.98, 0.96, 0.92);
+  col = mix(paper, col, 0.85) * (1.0 - edge * 0.35);
+  return saturate3(col, 1.15);
+}`),
 ];
 
 export const FILTERS_BY_ID = new Map(FILTERS.map((x) => [x.id, x]));

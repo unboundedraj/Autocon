@@ -10,11 +10,11 @@ export type Lens = {
   needsFace: boolean;
   /** Promises full face coverage (enables the privacy shield). */
   cover: boolean;
-  /** 3D effect id: a mask in three/masks.ts or a helmet in three/helmets.ts. */
+  /** 3D effect id: a mask in three/masks.ts, a helmet in three/helmets.ts or a character in three/avatars.ts. */
   fx?: string;
   /** Pixelate the face instead of drawing a mask. */
   mosaic?: boolean;
-  /** Helmets cover hair by themselves; the hood toggle doesn't apply. */
+  /** Helmets and character heads cover hair by themselves; the hood toggle doesn't apply. */
   helmet?: boolean;
 };
 
@@ -44,6 +44,13 @@ export const LENSES: Lens[] = [
   mask("noh", "Noh", "radial-gradient(circle at 50% 40%,#f4efe4 55%,#b91c1c 56% 62%,#f4efe4 63%)"),
   mask("kumadori", "Kumadori", "linear-gradient(135deg,#f8f5f0 35%,#c81e1e 36% 46%,#f8f5f0 47%)"),
   mask("totem", "Totem", "repeating-linear-gradient(0deg,#7a4e2d 0 6px,#0f766e 6px 9px,#7a4e2d 9px 14px,#b91c1c 14px 17px)"),
+  { id: "kitty", name: "Kitty", emoji: "🐱", needsFace: true, cover: true, fx: "kitty", helmet: true },
+  { id: "panda", name: "Panda", emoji: "🐼", needsFace: true, cover: true, fx: "panda", helmet: true },
+  { id: "puppy", name: "Puppy", emoji: "🐶", needsFace: true, cover: true, fx: "puppy", helmet: true },
+  { id: "monster", name: "Monster", emoji: "👾", needsFace: true, cover: true, fx: "monster", helmet: true },
+  { id: "ghost", name: "Ghost", emoji: "👻", needsFace: true, cover: true, fx: "ghost", helmet: true },
+  { id: "pumpkin", name: "Pumpkin", emoji: "🎃", needsFace: true, cover: true, fx: "pumpkin", helmet: true },
+  { id: "robot", name: "Robot", emoji: "🤖", needsFace: true, cover: true, fx: "robot", helmet: true },
   { id: "astronaut", name: "Astronaut", emoji: "🧑‍🚀", needsFace: true, cover: true, fx: "astronaut", helmet: true },
   { id: "rider", name: "Rider", emoji: "🏍️", needsFace: true, cover: true, fx: "rider", helmet: true },
   { id: "mosaic", name: "Mosaic", swatch: "conic-gradient(#9ca3af 0 25%,#4b5563 0 50%,#9ca3af 0 75%,#4b5563 0)", needsFace: true, cover: true, mosaic: true },

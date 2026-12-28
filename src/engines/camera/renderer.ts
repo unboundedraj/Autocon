@@ -1,13 +1,15 @@
 // Per-frame pipeline:
-//   camera → [crop · mirror · face warps] → [beauty] → [background] → [3D lens + face paint] → [filter] → GL canvas
+//   camera → [crop · mirror · face warps] → [beauty] → [background] → [gesture fx behind you]
+//          → [3D lens + face paint] → [gesture fx in front] → [filter] → GL canvas
 //   GL canvas → compose canvas (+ caption) = what you see and what gets captured.
 // The colour filter runs last so it grades the lens together with the scene.
 import { GL, type Target } from "./gl";
-import { BACKGROUND_FS, BLUR_FS, COPY_FS, MAX_WARPS, MOSAIC_FS, OVERLAY_FS, PRIVACY_FS, SOURCE_FS } from "./shaders";
+import { BACKGROUND_FS, BEHIND_FS, BLUR_FS, COPY_FS, MAX_WARPS, MOSAIC_FS, OVERLAY_FS, PRIVACY_FS, SOURCE_FS } from "./shaders";
 import { buildFilterShader, FILTERS_BY_ID } from "./filters";
 import { LENSES_BY_ID } from "./lenses";
 import { BACKGROUNDS_BY_ID } from "./backgrounds";
-import { FaceTracker, Segmenter, type Face, type Viewport } from "./vision";
+import { FaceTracker, HandTracker, Segmenter, type Face, type Hand, type Viewport } from "./vision";
+import { GestureFx } from "./effects";
 import type { ThreeLayer } from "./three/layer";
 
 export type ModelStatus = "idle" | "loading" | "ready" | "error";
@@ -16,6 +18,7 @@ export type RendererStatus = {
   face: ModelStatus;
   segmentation: ModelStatus;
   effects3d: ModelStatus;
+  hands: ModelStatus;
   faces: number;
   /** True while the privacy shield is hiding the frame. */
   shielded: boolean;
@@ -30,6 +33,7 @@ export type Selection = {
   caption: string;
   captionY: number; // 0..1 from the top
   hood: boolean; // cover hair and ears too
+  gestures: boolean; // hand-gesture effects
 };
 
 export class MysticCamRenderer {
@@ -42,6 +46,8 @@ export class MysticCamRenderer {
   private segTex: WebGLTexture;
   private faceMaskTex: WebGLTexture;
   private overlayTex: WebGLTexture;
+  private fxBehindTex: WebGLTexture;
+  private fxFrontTex: WebGLTexture;
   private bgTex: WebGLTexture;
   private bgSize = { w: 1, h: 1 };
   private hasBgImage = false;
@@ -60,14 +66,18 @@ export class MysticCamRenderer {
   private segPromise: Promise<void> | null = null;
   private hasMask = false;
 
+  private hands: HandTracker | null = null;
+  private handsPromise: Promise<void> | null = null;
+  readonly fx = new GestureFx();
+
   private layer: ThreeLayer | null = null;
   private layerPromise: Promise<void> | null = null;
 
   private broken = new Set<string>();
 
   mirror = true;
-  sel: Selection = { lens: "none", filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true };
-  status: RendererStatus = { face: "idle", segmentation: "idle", effects3d: "idle", faces: 0, shielded: false };
+  sel: Selection = { lens: "none", filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true, gestures: true };
+  status: RendererStatus = { face: "idle", segmentation: "idle", effects3d: "idle", hands: "idle", faces: 0, shielded: false };
   onStatus?: (s: RendererStatus) => void;
 
   constructor(output: HTMLCanvasElement) {
@@ -78,6 +88,8 @@ export class MysticCamRenderer {
     this.segTex = this.g.texture();
     this.faceMaskTex = this.g.texture();
     this.overlayTex = this.g.texture();
+    this.fxBehindTex = this.g.texture();
+    this.fxFrontTex = this.g.texture();
     this.bgTex = this.g.texture();
     this.resize(output.width || 720, output.height || 1280);
   }
@@ -112,6 +124,7 @@ export class MysticCamRenderer {
       next.face !== this.status.face ||
       next.segmentation !== this.status.segmentation ||
       next.effects3d !== this.status.effects3d ||
+      next.hands !== this.status.hands ||
       next.faces !== this.status.faces ||
       next.shielded !== this.status.shielded ||
       next.error !== this.status.error
@@ -149,6 +162,20 @@ export class MysticCamRenderer {
       });
   }
 
+  private ensureHands() {
+    if (this.handsPromise) return;
+    this.setStatus({ hands: "loading" });
+    this.handsPromise = HandTracker.create()
+      .then((h) => {
+        this.hands = h;
+        this.setStatus({ hands: "ready" });
+      })
+      .catch((e: Error) => {
+        this.handsPromise = null;
+        this.setStatus({ hands: "error", error: `Hand gestures failed to load: ${e.message}` });
+      });
+  }
+
   private ensureLayer() {
     if (this.layerPromise) return;
     this.setStatus({ effects3d: "loading" });
@@ -168,6 +195,7 @@ export class MysticCamRenderer {
     if (this.status.face === "error") this.setStatus({ face: "idle", error: undefined });
     if (this.status.segmentation === "error") this.setStatus({ segmentation: "idle", error: undefined });
     if (this.status.effects3d === "error") this.setStatus({ effects3d: "idle", error: undefined });
+    if (this.status.hands === "error") this.setStatus({ hands: "idle", error: undefined });
   }
 
   private viewport(video: HTMLVideoElement): Viewport {
@@ -192,11 +220,22 @@ export class MysticCamRenderer {
 
     // ---- face tracking
     let faces: Face[] = [];
-    if (lens.needsFace) {
+    // Gesture effects aim at your eyes and head, so they need face tracking too.
+    if (lens.needsFace || this.sel.gestures) {
       if (this.status.face !== "error") this.ensureTracker();
       if (this.tracker) faces = this.tracker.detect(video, vp);
     }
     this.setStatus({ faces: faces.length });
+
+    // ---- hand gestures → effect layers
+    let hands: Hand[] = [];
+    if (this.sel.gestures) {
+      if (this.status.hands !== "error") this.ensureHands();
+      // Load the person mask ahead of time so the first effect already sits behind you.
+      if (this.status.segmentation !== "error") this.ensureSegmenter();
+      if (this.hands) hands = this.hands.detect(video, vp);
+    }
+    const fxOn = this.sel.gestures || this.fx.busy ? this.fx.update(hands, faces, W, H, t) : { behind: false, front: false };
 
     const g = this.g;
     const crop = [vp.crop.x, vp.crop.y, vp.crop.w, vp.crop.h];
@@ -211,13 +250,18 @@ export class MysticCamRenderer {
     const other = () => (cur === this.A ? this.B : this.A);
 
 
-    // ---- background
-    if (bg.mode !== 0 && !(bg.mode === 4 && !this.hasBgImage)) {
+    // ---- person mask, shared by backgrounds and effects drawn behind you
+    const bgOn = bg.mode !== 0 && !(bg.mode === 4 && !this.hasBgImage);
+    if (bgOn || this.fx.needsMask) {
       if (this.status.segmentation !== "error") this.ensureSegmenter();
       if (this.segmenter?.update(video) && this.segmenter.mask) {
         g.uploadMask(this.segTex, this.segmenter.mask, this.segmenter.maskW, this.segmenter.maskH);
         this.hasMask = true;
       }
+    }
+
+    // ---- background
+    if (bgOn) {
       if (this.hasMask) {
         if (bg.mode === 1) {
           const copy = g.program("copy", COPY_FS);
@@ -238,6 +282,16 @@ export class MysticCamRenderer {
         );
         cur = out;
       }
+    }
+
+    // ---- gesture effects behind you (cut around you by the person mask)
+    if (fxOn.behind) {
+      g.upload(this.fxBehindTex, this.fx.behind, true);
+      const out = other();
+      g.draw(g.program("behind", BEHIND_FS), out, { u_src: cur.tex, u_overlay: this.fxBehindTex, u_mask: this.segTex }, {
+        u_res: [W, H], u_crop: crop, u_mirror: this.mirror ? 1 : 0, u_hasMask: this.hasMask ? 1 : 0,
+      });
+      cur = out;
     }
 
     // ---- mask (3D mesh mask / helmet / mosaic), composited before the filter
@@ -268,6 +322,14 @@ export class MysticCamRenderer {
       });
       cur = out;
       covered = true;
+    }
+
+    // ---- gesture effects in front (lasers, confetti, flashes)
+    if (fxOn.front) {
+      g.upload(this.fxFrontTex, this.fx.front, true);
+      const out = other();
+      g.draw(g.program("overlay", OVERLAY_FS), out, { u_src: cur.tex, u_overlay: this.fxFrontTex }, { u_res: [W, H], u_mirror: 0 });
+      cur = out;
     }
 
     // ---- privacy shield: never show an uncovered face while a covering mask is selected
@@ -345,6 +407,7 @@ export class MysticCamRenderer {
   dispose() {
     this.tracker?.close();
     this.segmenter?.close();
+    this.hands?.close();
     this.layer?.dispose();
     this.g.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
