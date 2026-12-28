@@ -94,8 +94,8 @@ function Nav() {
           <span className="font-display text-t24 tracking-wide">Unbounded Raj</span>
         </Link>
         <ul className="hidden items-center gap-6 text-sm font-semibold md:flex">
-          <li><a href="#tools" className="underline-offset-4 hover:underline">Tools</a></li>
           <li><a href="#engines" className="underline-offset-4 hover:underline">Engines</a></li>
+          <li><a href="#tools" className="underline-offset-4 hover:underline">Tools</a></li>
           <li><a href="#how" className="underline-offset-4 hover:underline">How it works</a></li>
         </ul>
         <a href="#tools" className="btn-pop bg-primary min-h-11 px-4 py-2 text-t20 shadow-pop-sm">
@@ -247,12 +247,12 @@ function Hero() {
 function Marquee() {
   const row = [...marqueeItems, ...marqueeItems];
   return (
-    <div aria-hidden className="overflow-hidden border-b-[3px] border-ink bg-ink py-3 text-surface">
+    <div aria-hidden className="overflow-hidden border-b-[3px] border-ink bg-warning py-3 text-ink">
       <div className="flex w-max animate-marquee gap-8">
         {row.map((t, idx) => (
           <span key={idx} className="flex items-center gap-8 font-display text-t32 tracking-wide">
             {t}
-            <Star className="size-6 fill-warning text-warning" />
+            <Star className="size-6 fill-ink text-ink" />
           </span>
         ))}
       </div>
@@ -470,8 +470,8 @@ export default function Home() {
       <main>
         <Hero />
         <Marquee />
-        <Tools />
         <Engines />
+        <Tools />
         <HowItWorks />
         <CTA />
       </main>
