@@ -32,7 +32,7 @@ export type Selection = {
   hood: boolean; // cover hair and ears too
 };
 
-export class LensCamRenderer {
+export class MysticCamRenderer {
   readonly output: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private glCanvas = document.createElement("canvas");

@@ -14,6 +14,7 @@ import {
   Sparkles,
   Star,
   Cog,
+  WandSparkles,
   Zap,
 } from "lucide-react";
 
@@ -22,7 +23,7 @@ type Tone = "primary" | "secondary" | "warning" | "success" | "danger";
 type Tool = {
   name: string;
   path: string;
-  kind: "Post" | "Tweet";
+  kind: "Post" | "Tweet" | "Camera";
   description: string;
   icon: LucideIcon;
   tone: Tone;
@@ -40,29 +41,24 @@ const toneBg: Record<Tone, string> = {
 const tools: Tool[] = [
   { name: "Square Post", path: "/square-post", kind: "Post", description: "Square carousel slides you can tweak card by card, then download in HQ.", icon: Layers, tone: "warning" },
   { name: "Tweet", path: "/tweet", kind: "Tweet", description: "Turn a sentence or definition into a ready-to-post tweet.", icon: MessageSquareText, tone: "danger" },
+  { name: "Mystic Cam", path: "/mystic-cam", kind: "Camera", description: "A privacy camera with realistic full-face masks. Your face never shows.", icon: WandSparkles, tone: "secondary" },
 ];
 
 const rotatingWords = ["posts", "carousels", "tweets"];
 
-const marqueeItems = ["Posts", "Carousels", "Tweets", "Privacy cam", "One click", "Zero fuss"];
+const marqueeItems = ["Posts", "Carousels", "Tweets", "Mystic Cam", "One click", "Zero fuss"];
 
 type Engine = {
   id: number;
   name: string;
   tone: Tone;
   description: string;
-  path: string;
+  /** Set once the engine is built; without it the card is a placeholder. */
+  path?: string;
 };
 
-// Only engines that are built; add new ones here as they ship.
 const engines: Engine[] = [
-  {
-    id: 1,
-    name: "Engine 1",
-    tone: "primary",
-    description: "Lens Cam: a privacy camera with realistic full-face masks. Your face never shows.",
-    path: "/engines/lens-cam",
-  },
+  { id: 1, name: "Engine 1", tone: "primary", description: "Details on the way." },
 ];
 
 const steps = [
@@ -312,6 +308,7 @@ function Tools() {
 }
 
 function EngineCard({ engine }: { engine: Engine }) {
+  const live = Boolean(engine.path);
   const body = (
     <>
       <div className="flex items-center justify-between gap-2">
@@ -319,7 +316,7 @@ function EngineCard({ engine }: { engine: Engine }) {
           <Cog aria-hidden className="size-6" strokeWidth={2.25} />
         </span>
         <span className="rounded-full border-2 border-ink bg-paper px-3 py-0.5 text-xs font-bold uppercase">
-          Live
+          {live ? "Live" : "Soon"}
         </span>
       </div>
       <p aria-hidden className="mt-5 font-display text-[56px] leading-none text-ink/15">
@@ -329,20 +326,26 @@ function EngineCard({ engine }: { engine: Engine }) {
       <p className="mt-2 text-sm leading-relaxed text-muted">
         {engine.description}
       </p>
-      <span className="mt-auto inline-flex items-center gap-2 pt-6 text-sm font-bold">
-        Launch engine <ArrowRight aria-hidden className="size-4 transition-transform group-hover:translate-x-1" strokeWidth={3} />
-      </span>
+      {live && (
+        <span className="mt-auto inline-flex items-center gap-2 pt-6 text-sm font-bold">
+          Launch engine <ArrowRight aria-hidden className="size-4 transition-transform group-hover:translate-x-1" strokeWidth={3} />
+        </span>
+      )}
     </>
   );
 
   const base = "group flex h-full flex-col rounded-2xl border-[3px] border-ink bg-surface p-5";
-  return (
+  return engine.path ? (
     <Link
       href={engine.path}
       className={`${base} shadow-pop transition-transform duration-150 hover:-translate-y-1 hover:shadow-pop-lg active:translate-y-0.5 active:shadow-pop-sm`}
     >
       {body}
     </Link>
+  ) : (
+    <div className={`${base} shadow-pop`} aria-label={`${engine.name}, coming soon`}>
+      {body}
+    </div>
   );
 }
 

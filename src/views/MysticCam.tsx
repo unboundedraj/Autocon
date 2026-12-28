@@ -23,10 +23,10 @@ import {
   Video,
   X,
 } from "lucide-react";
-import { LensCamRenderer, type RendererStatus, type Selection } from "../../engines/camera/renderer";
-import { DEFAULT_LENS, LENSES, LENSES_BY_ID } from "../../engines/camera/lenses";
-import { FILTERS, FILTERS_BY_ID } from "../../engines/camera/filters";
-import { BACKGROUNDS, BACKGROUNDS_BY_ID } from "../../engines/camera/backgrounds";
+import { MysticCamRenderer, type RendererStatus, type Selection } from "@/engines/camera/renderer";
+import { DEFAULT_LENS, LENSES, LENSES_BY_ID } from "@/engines/camera/lenses";
+import { FILTERS, FILTERS_BY_ID } from "@/engines/camera/filters";
+import { BACKGROUNDS, BACKGROUNDS_BY_ID } from "@/engines/camera/backgrounds";
 import {
   canRecordVideo,
   canShareFile,
@@ -36,7 +36,7 @@ import {
   shareCapture,
   takePhoto,
   type Capture,
-} from "../../engines/camera/capture";
+} from "@/engines/camera/capture";
 
 type CamState = "idle" | "starting" | "live" | "denied" | "unsupported" | "error";
 type Tab = "lenses" | "filters" | "backgrounds";
@@ -53,7 +53,7 @@ const hasWebGL2 = () => {
     return false;
   }
 };
-const NO_WEBGL = "Your browser or device doesn't support WebGL2, which Lens Cam needs for live effects.";
+const NO_WEBGL = "Your browser or device doesn't support WebGL2, which Mystic Cam needs for live effects.";
 
 const ITEMS: Record<Tab, Item[]> = {
   lenses: LENSES.map((l) => ({ id: l.id, name: l.name, visual: { emoji: l.emoji, swatch: l.swatch } })),
@@ -67,11 +67,11 @@ const TAB_KEY: Record<Tab, keyof Pick<Selection, "lens" | "filter" | "background
   backgrounds: "background",
 };
 
-export default function LensCam() {
+export default function MysticCam() {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const rendererRef = useRef<LensCamRenderer | null>(null);
+  const rendererRef = useRef<MysticCamRenderer | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef(new ClipRecorder());
@@ -165,9 +165,9 @@ export default function LensCam() {
   // Renderer lifecycle
   useEffect(() => {
     const canvas = canvasRef.current!;
-    let r: LensCamRenderer;
+    let r: MysticCamRenderer;
     try {
-      r = new LensCamRenderer(canvas);
+      r = new MysticCamRenderer(canvas);
     } catch (e) {
       console.error(e); // surfaced when the user taps "Turn on camera"
       return;
@@ -470,7 +470,7 @@ export default function LensCam() {
 
   return (
     <div className="theme-creative force-light relative h-[100dvh] overflow-hidden bg-black text-surface">
-      <h1 className="sr-only">Lens Cam: privacy camera with full-face masks, filters and backgrounds</h1>
+      <h1 className="sr-only">Mystic Cam: privacy camera with full-face masks, filters and backgrounds</h1>
 
       {/* ------------------------------------------------ stage: fills the whole screen */}
       <div
@@ -500,7 +500,7 @@ export default function LensCam() {
 
         {/* top bar */}
         <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-2.5 pt-[max(10px,env(safe-area-inset-top))]">
-          <Link href="/#engines" aria-label="Back to engines" className="cam-btn">
+          <Link href="/#tools" aria-label="Back to tools" className="cam-btn">
             <ArrowLeft className="size-4" strokeWidth={2.5} />
           </Link>
           <div className="flex flex-col gap-1.5">
@@ -626,7 +626,7 @@ export default function LensCam() {
                   <span className="mx-auto grid size-16 place-items-center rounded-2xl border-[3px] border-ink bg-primary">
                     <Camera aria-hidden className="size-8" />
                   </span>
-                  <h2 className="mt-4 text-t32 uppercase">Lens Cam</h2>
+                  <h2 className="mt-4 text-t32 uppercase">Mystic Cam</h2>
                   <p className="mt-2 text-sm leading-relaxed text-muted">
                     {LENSES.filter((l) => l.cover).length} full-face masks that never show your face: if tracking drops,
                     the whole view is hidden. Everything runs on your device; nothing is uploaded.

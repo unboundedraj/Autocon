@@ -8,7 +8,11 @@ const nextConfig: NextConfig = {
   turbopack: { root: __dirname },
   // The post editors were merged into Square Post; keep old links working.
   async redirects() {
-    return ["/post1", "/post2", "/post3"].map((source) => ({ source, destination: "/square-post", permanent: true }));
+    return [
+      ...["/post1", "/post2", "/post3"].map((source) => ({ source, destination: "/square-post", permanent: true })),
+      // Lens Cam was renamed Mystic Cam and moved from the engines section to the toolbox.
+      { source: "/engines/lens-cam", destination: "/mystic-cam", permanent: true },
+    ];
   },
   env: {
     VITE_GROQ_API_KEY: process.env.VITE_GROQ_API_KEY ?? "",

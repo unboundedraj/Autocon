@@ -80,7 +80,7 @@ export function fileNameFor(c: Capture) {
   const p = (n: number) => String(n).padStart(2, "0");
   const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
   const ext = c.kind === "photo" ? "jpg" : c.blob.type.includes("mp4") ? "mp4" : "webm";
-  return `lenscam-${stamp}.${ext}`;
+  return `mysticcam-${stamp}.${ext}`;
 }
 
 export function canShareFile(c: Capture) {
@@ -94,5 +94,5 @@ export function canShareFile(c: Capture) {
 
 export async function shareCapture(c: Capture) {
   const file = new File([c.blob], fileNameFor(c), { type: c.blob.type });
-  await navigator.share({ files: [file], title: "Made with Lens Cam" });
+  await navigator.share({ files: [file], title: "Made with Mystic Cam" });
 }

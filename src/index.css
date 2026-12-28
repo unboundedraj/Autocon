@@ -171,7 +171,7 @@
   color-scheme: dark;
 }
 
-/* Screens that keep their own look in both modes (Lens Cam is camera-dark by design). */
+/* Screens that keep their own look in both modes (Mystic Cam is camera-dark by design). */
 .force-light {
   --color-paper: #fff8ec;
   --color-surface: #ffffff;
