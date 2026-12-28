@@ -6,6 +6,8 @@ import Link from "next/link";
 import {
   ArrowLeft,
   Camera,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Flashlight,
   FlashlightOff,
@@ -40,6 +42,7 @@ import {
 
 type CamState = "idle" | "starting" | "live" | "denied" | "unsupported" | "error";
 type Tab = "lenses" | "filters" | "backgrounds";
+const TAB_ORDER: Tab[] = ["lenses", "filters", "backgrounds"];
 type Item = { id: string; name: string; visual: { emoji?: string; swatch?: string } };
 
 const MAX_CLIP_SECONDS = 60;
@@ -430,6 +433,11 @@ export default function MysticCam() {
       if (el.closest("input, textarea, select, dialog")) return;
       if (e.key === "ArrowRight") { e.preventDefault(); cycle(tab, 1); }
       else if (e.key === "ArrowLeft") { e.preventDefault(); cycle(tab, -1); }
+      else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        e.preventDefault();
+        const i = TAB_ORDER.indexOf(tab);
+        setTab(TAB_ORDER[(i + (e.key === "ArrowDown" ? 1 : -1) + TAB_ORDER.length) % TAB_ORDER.length]);
+      } else if (e.key === "1" || e.key === "2" || e.key === "3") setTab(TAB_ORDER[Number(e.key) - 1]);
       else if ((e.key === " " || e.key === "Enter") && el === document.body) { e.preventDefault(); onShutterClick(); }
     };
     window.addEventListener("keydown", onKey);
@@ -444,7 +452,7 @@ export default function MysticCam() {
     swipeStart.current = null;
     if (!s || cam !== "live") return;
     const dx = e.clientX - s.x, dy = e.clientY - s.y;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) cycle("filters", dx < 0 ? 1 : -1);
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) cycle(tab, dx < 0 ? 1 : -1);
   };
 
   // ---------------------------------------------------------------- derived UI state
@@ -676,7 +684,7 @@ export default function MysticCam() {
       </div>
 
       {/* ------------------------------------------------ controls */}
-      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-8">
+      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-3 pb-[max(8px,env(safe-area-inset-bottom))] pt-6">
         <div role="tablist" aria-label="Effect type" className="mx-auto flex max-w-md justify-center gap-1.5">
           {tabs.map((t) => (
             <button
@@ -697,10 +705,11 @@ export default function MysticCam() {
         </div>
 
         <div id="effect-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
-          <Carousel
+          <Picker
             items={ITEMS[tab]}
             selected={sel[TAB_KEY[tab]]}
             onSelect={(id) => choose(tab, id)}
+            onStep={(d) => cycle(tab, d)}
             label={tabs.find((t) => t.id === tab)!.label}
           />
           {tab === "filters" && filter.adjustable && filter.id !== "none" && (
@@ -935,44 +944,67 @@ export default function MysticCam() {
   );
 }
 
-function Carousel({
-  items, selected, onSelect, label,
-}: { items: Item[]; selected: string; onSelect: (id: string) => void; label: string }) {
-  const listRef = useRef<HTMLUListElement>(null);
-
-  useEffect(() => {
-    const el = listRef.current?.querySelector<HTMLElement>(`[data-id="${selected}"]`);
-    el?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-  }, [selected, items]);
+/** Compact picker: ‹ prev ×3 · current · next ×3 ›, wrapping around the list. */
+function Picker({
+  items, selected, onSelect, onStep, label,
+}: { items: Item[]; selected: string; onSelect: (id: string) => void; onStep: (dir: 1 | -1) => void; label: string }) {
+  const n = items.length;
+  const idx = Math.max(0, items.findIndex((i) => i.id === selected));
+  const side = Math.min(3, Math.floor((n - 1) / 2));
+  const offsets = Array.from({ length: side * 2 + 1 }, (_, k) => k - side);
+  const current = items[idx];
 
   return (
-    <ul ref={listRef} aria-label={label} className="no-scrollbar mt-1 flex snap-x gap-2 overflow-x-auto px-[calc(50%-24px)] py-1.5">
-      {items.map((it) => {
-        const active = it.id === selected;
-        return (
-          <li key={it.id} data-id={it.id} className="snap-center">
-            <button
-              type="button"
-              aria-pressed={active}
-              onClick={() => onSelect(it.id)}
-              aria-label={it.name}
-              className="flex w-12 flex-col items-center gap-0.5"
-            >
-              <span
-                className={`grid size-11 place-items-center rounded-full border-2 text-xl transition-transform ${
-                  active ? "scale-110 border-warning shadow-[0_0_0_3px_#111827,0_0_0_6px_#d97706]" : "border-surface/70"
-                }`}
-                style={it.visual.swatch ? { background: it.visual.swatch } : { background: "rgba(255,255,255,0.1)" }}
-              >
-                {it.visual.emoji && <span aria-hidden>{it.visual.emoji}</span>}
-              </span>
-              <span aria-hidden className={`w-full truncate text-center text-[9px] font-semibold ${active ? "text-warning" : "invisible"}`}>
-                {it.name}
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <div className="mx-auto mt-1 max-w-xs">
+      <div className="flex items-center justify-center gap-1">
+        <button
+          type="button"
+          onClick={() => onStep(-1)}
+          aria-label={`Previous ${label.toLowerCase()} (Left arrow)`}
+          title="Previous (←)"
+          className="grid size-7 shrink-0 place-items-center rounded-full border border-surface/50 text-surface hover:border-surface hover:bg-surface/10"
+        >
+          <ChevronLeft aria-hidden className="size-4" strokeWidth={2.5} />
+        </button>
+        <ul aria-label={label} className="flex items-center gap-1">
+          {offsets.map((o) => {
+            const it = items[(idx + o + n) % n];
+            const active = o === 0;
+            const far = Math.abs(o) === 3;
+            return (
+              <li key={`${o}-${it.id}`}>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  aria-label={it.name}
+                  title={it.name}
+                  onClick={() => (active ? undefined : onSelect(it.id))}
+                  className={`grid place-items-center rounded-full border-2 transition-all ${
+                    active
+                      ? "size-10 border-warning text-lg shadow-[0_0_0_2px_#111827,0_0_0_4px_#d97706]"
+                      : `size-7 border-surface/60 text-sm hover:border-surface ${far ? "opacity-50" : "opacity-85"}`
+                  }`}
+                  style={it.visual.swatch ? { background: it.visual.swatch } : { background: "rgba(255,255,255,0.1)" }}
+                >
+                  {it.visual.emoji && <span aria-hidden>{it.visual.emoji}</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <button
+          type="button"
+          onClick={() => onStep(1)}
+          aria-label={`Next ${label.toLowerCase()} (Right arrow)`}
+          title="Next (→)"
+          className="grid size-7 shrink-0 place-items-center rounded-full border border-surface/50 text-surface hover:border-surface hover:bg-surface/10"
+        >
+          <ChevronRight aria-hidden className="size-4" strokeWidth={2.5} />
+        </button>
+      </div>
+      <p aria-live="polite" className="mt-0.5 text-center text-[10px] font-bold uppercase tracking-wider text-warning">
+        {current?.name} <span className="font-semibold normal-case tracking-normal text-surface/60">· {idx + 1}/{n}</span>
+      </p>
+    </div>
   );
 }
