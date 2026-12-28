@@ -7,9 +7,10 @@ import { BACKGROUND_FS, BLUR_FS, COPY_FS, MAX_WARPS, MOSAIC_FS, OVERLAY_FS, PRIV
 import { buildFilterShader, FILTERS_BY_ID } from "./filters";
 import { LENSES_BY_ID } from "./lenses";
 import { BACKGROUNDS_BY_ID } from "./backgrounds";
-import { COSTUMES_BY_ID, CostumeLayer } from "./costumes";
+import { COSTUMES_BY_ID } from "./costumes";
 import { FaceTracker, PoseTracker, Segmenter, type Body, type Face, type Viewport } from "./vision";
 import type { ThreeLayer } from "./three/layer";
+import type { CostumeLayer3D } from "./three/costumes3d";
 
 export type ModelStatus = "idle" | "loading" | "ready" | "error";
 
@@ -68,7 +69,7 @@ export class MysticCamRenderer {
 
   private pose: PoseTracker | null = null;
   private posePromise: Promise<void> | null = null;
-  private costumeLayer = new CostumeLayer();
+  private costumeLayer: CostumeLayer3D | null = null;
 
   private layer: ThreeLayer | null = null;
   private layerPromise: Promise<void> | null = null;
@@ -162,12 +163,14 @@ export class MysticCamRenderer {
       });
   }
 
+  /** Pose tracking and the 3D costume models load together; ready once both are in. */
   private ensurePose() {
     if (this.posePromise) return;
     this.setStatus({ pose: "loading" });
-    this.posePromise = PoseTracker.create()
-      .then((p) => {
+    this.posePromise = Promise.all([PoseTracker.create(), import("./three/costumes3d")])
+      .then(([p, m]) => {
         this.pose = p;
+        this.costumeLayer = new m.CostumeLayer3D();
         this.setStatus({ pose: "ready" });
       })
       .catch((e: Error) => {
@@ -271,11 +274,12 @@ export class MysticCamRenderer {
     // ---- costume, under the mask so collars tuck beneath helmets and hoods
     const costume = COSTUMES_BY_ID.get(this.sel.costume) ?? COSTUMES_BY_ID.get("none")!;
     let bodies = -1;
-    if (costume.draw) {
+    if (costume.id !== "none") {
       if (this.status.pose !== "error") this.ensurePose();
       const found: Body[] = this.pose ? this.pose.detect(video, vp) : [];
       if (this.pose) bodies = 0;
-      if (this.costumeLayer.render(costume, found, W, H, t)) {
+      this.costumeLayer?.setCostume(costume.id);
+      if (this.costumeLayer?.render(found, video, W, H, t)) {
         bodies = found.length;
         g.upload(this.costumeTex, this.costumeLayer.canvas, true);
         const out = other();
@@ -391,6 +395,7 @@ export class MysticCamRenderer {
     this.tracker?.close();
     this.segmenter?.close();
     this.pose?.close();
+    this.costumeLayer?.dispose();
     this.layer?.dispose();
     this.g.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }

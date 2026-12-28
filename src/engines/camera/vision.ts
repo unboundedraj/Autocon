@@ -246,8 +246,11 @@ export class FaceTracker {
 // ---------------------------------------------------------------------------
 // Body pose (for costumes)
 
-/** A tracked point on the visible canvas, with how sure the model is that it's in view (0..1). */
-export type BodyPt = Pt & { v: number };
+/**
+ * A tracked point on the visible canvas, with depth `z` in canvas pixels (smaller = closer to the
+ * camera, relative to the hips) and how sure the model is that it's in view (`v`, 0..1).
+ */
+export type BodyPt = Pt & { z: number; v: number };
 
 /** Upper-body landmarks in canvas space, already mirrored and sorted into screen left/right. */
 export type Body = {
@@ -296,7 +299,7 @@ export class PoseTracker {
       const p = (i: number): BodyPt => {
         const l = lm[i];
         const fx = mirror ? 1 - l.x : l.x;
-        return { x: ((fx - crop.x) / crop.w) * w, y: ((l.y - crop.y) / crop.h) * h, v: l.visibility ?? 1 };
+        return { x: ((fx - crop.x) / crop.w) * w, y: ((l.y - crop.y) / crop.h) * h, z: (l.z / crop.w) * w, v: l.visibility ?? 1 };
       };
       // MediaPipe pose: 11/12 shoulders, 13/14 elbows, 15/16 wrists, 23/24 hips (subject's left/right).
       const pair = (a: number, b: number): [BodyPt, BodyPt] => {
@@ -311,7 +314,7 @@ export class PoseTracker {
       const m9 = p(9), m10 = p(10);
       return {
         nose: p(0),
-        mouth: { x: (m9.x + m10.x) / 2, y: (m9.y + m10.y) / 2, v: Math.min(m9.v, m10.v) },
+        mouth: { x: (m9.x + m10.x) / 2, y: (m9.y + m10.y) / 2, z: (m9.z + m10.z) / 2, v: Math.min(m9.v, m10.v) },
         shoulderL, shoulderR, elbowL, elbowR, wristL, wristR, hipL, hipR,
       };
     });
