@@ -1,15 +1,16 @@
 // Three.js privacy layer.
 //
 // Pass 1 (orthographic, camera-pixel space, y-up): a solid PBR mask on the live 468-point
-//         face mesh. Eyes and mouth are sealed with extra triangles, and the mesh is
-//         inflated past the face outline so fast motion doesn't expose skin.
+//         face mesh. Eyes are sealed with extra triangles; the mouth is sealed too, or
+//         filled with an opaque painted mouth (teeth, tongue) that opens with yours.
+//         The mesh is inflated past the face outline so fast motion doesn't expose skin.
 // Pass 2 (perspective, cm): head-tracked hood / helmets from MediaPipe's facial
 //         transformation matrix, with an invisible head occluder for correct depth.
 // Renders the visible crop of the *unmirrored* frame; mirroring happens at composite.
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { CANON_INDICES, CANON_POSITIONS, CANON_UVS } from "./canonicalFace";
-import { EYE_A, EYE_B, FACE_OVAL, LIPS_INNER, MASKS, hoodMaterial } from "./masks";
+import { EYE_A, EYE_B, FACE_OVAL, LIPS_INNER, MASKS, hoodMaterial, mouthMaterial } from "./masks";
 import { HELMETS, buildHood } from "./helmets";
 import type { Face, Viewport } from "../vision";
 
@@ -18,22 +19,52 @@ const MAX_FACES = 2;
 const INFLATE = 1.1; // mask extends 10% past the tracked face outline
 const INFLATE_UP = 1.06; // and a little more toward the hairline
 
-/** Canonical triangles plus fans that seal both eyes and the mouth. */
-function sealedIndices(): Uint16Array {
-  const extra: number[] = [];
-  for (const loop of [EYE_A, EYE_B, LIPS_INNER]) {
-    for (let k = 1; k < loop.length - 1; k++) extra.push(loop[0], loop[k], loop[k + 1]);
+/**
+ * Canonical triangles plus fans that seal both eyes and the mouth. With `mouth` false the
+ * mouth is left open instead: its fan and the canonical triangles spanning the inner lips
+ * are dropped, so a painted mouth can fill the hole.
+ */
+function sealedIndices(mouth: boolean): Uint16Array {
+  const inner = new Set(LIPS_INNER);
+  const base: number[] = [];
+  for (let i = 0; i < CANON_INDICES.length; i += 3) {
+    const t = [CANON_INDICES[i], CANON_INDICES[i + 1], CANON_INDICES[i + 2]];
+    if (!mouth && t.every((v) => inner.has(v))) continue;
+    base.push(...t);
   }
-  const out = new Uint16Array(CANON_INDICES.length + extra.length);
-  out.set(CANON_INDICES);
-  out.set(extra, CANON_INDICES.length);
-  return out;
+  for (const loop of mouth ? [EYE_A, EYE_B, LIPS_INNER] : [EYE_A, EYE_B]) {
+    for (let k = 1; k < loop.length - 1; k++) base.push(loop[0], loop[k], loop[k + 1]);
+  }
+  return new Uint16Array(base);
 }
+
+// Painted-mouth fan: the inner-lip loop plus a centre vertex pushed back into the head.
+const ML = LIPS_INNER.length;
+const MOUTH_INDEX = (() => {
+  const out: number[] = [];
+  for (let k = 0; k < ML; k++) out.push(ML, k, (k + 1) % ML);
+  return out;
+})();
+/** UVs for the painted mouth: u corner to corner, v lower lip (0) to upper lip (1). */
+const MOUTH_UV = (() => {
+  const out = new Float32Array((ML + 1) * 2);
+  const half = ML / 2; // LIPS_INNER: corner, lower lip, corner, upper lip
+  for (let k = 0; k < ML; k++) {
+    const lower = k <= half;
+    const t = lower ? k / half : (ML - k) / half;
+    out[k * 2] = 0.5 - 0.5 * Math.cos(Math.PI * t);
+    out[k * 2 + 1] = 0.5 + (lower ? -0.48 : 0.48) * Math.sin(Math.PI * t);
+  }
+  out[ML * 2] = out[ML * 2 + 1] = 0.5;
+  return out;
+})();
 
 type Slot = {
   anchor: THREE.Group;
   maskMesh: THREE.Mesh;
   positions: Float32Array;
+  mouthMesh: THREE.Mesh;
+  mouthPositions: Float32Array;
   headwear: THREE.Object3D | null;
 };
 
@@ -46,11 +77,13 @@ export class ThreeLayer {
   private maskCam = new THREE.OrthographicCamera(0, 1, 0, -1, 1, 40000);
   private lights: { hemi: THREE.HemisphereLight; key: THREE.DirectionalLight }[] = [];
   private slots: Slot[] = [];
-  private indices = sealedIndices();
+  private indices = sealedIndices(true);
+  private openIndices = sealedIndices(false);
   private windingChecked = false;
   private fxId = "";
   private hood = true;
   private maskMat: THREE.Material | null = null;
+  private mouthMat: THREE.Material | null = null;
   private pulse = false;
   private probe = document.createElement("canvas");
   private probeCtx: CanvasRenderingContext2D;
@@ -115,7 +148,17 @@ export class ThreeLayer {
     maskMesh.frustumCulled = false;
     maskMesh.visible = false;
     this.maskScene.add(maskMesh);
-    return { anchor, maskMesh, positions, headwear: null };
+
+    const mouthPositions = new Float32Array((ML + 1) * 3);
+    const mg = new THREE.BufferGeometry();
+    mg.setAttribute("position", new THREE.BufferAttribute(mouthPositions, 3).setUsage(THREE.DynamicDrawUsage));
+    mg.setAttribute("uv", new THREE.BufferAttribute(MOUTH_UV, 2));
+    mg.setIndex(MOUTH_INDEX);
+    const mouthMesh = new THREE.Mesh(mg, new THREE.MeshBasicMaterial());
+    mouthMesh.frustumCulled = false;
+    mouthMesh.visible = false;
+    this.maskScene.add(mouthMesh);
+    return { anchor, maskMesh, positions, mouthMesh, mouthPositions, headwear: null };
   }
 
   /** Materials don't free their textures on dispose(); do it explicitly. */
@@ -145,7 +188,9 @@ export class ThreeLayer {
     const helmet = HELMETS[id];
 
     const oldMat = this.maskMat;
+    const oldMouth = this.mouthMat;
     this.maskMat = mask ? mask.material() : null;
+    this.mouthMat = mask?.mouth ? mouthMaterial(mask.mouth) : null;
     this.pulse = !!mask?.pulse;
 
     for (const s of this.slots) {
@@ -155,11 +200,20 @@ export class ThreeLayer {
         s.headwear = null;
       }
       if (this.maskMat) s.maskMesh.material = this.maskMat;
+      // A painted mouth replaces the sealed mouth fan.
+      s.maskMesh.geometry.setIndex(new THREE.BufferAttribute(this.mouthMat ? this.openIndices : this.indices, 1));
+      if (this.mouthMat) s.mouthMesh.material = this.mouthMat;
       if (helmet) s.headwear = helmet();
-      else if (mask && hood) s.headwear = buildHood(hoodMaterial(mask, this.maskMat!));
+      else if (mask && (hood || mask.extras)) {
+        const g = new THREE.Group();
+        if (hood) g.add(buildHood(hoodMaterial(mask, this.maskMat!)));
+        if (mask.extras) g.add(mask.extras());
+        s.headwear = g;
+      }
       if (s.headwear) s.anchor.add(s.headwear);
     }
     if (oldMat) this.disposeMaterial(oldMat);
+    if (oldMouth) this.disposeMaterial(oldMouth);
   }
 
   private estimateLight(video: HTMLVideoElement) {
@@ -191,10 +245,12 @@ export class ThreeLayer {
     g.computeVertexNormals();
     const nz = g.getAttribute("normal").getZ(1); // nose tip
     if (nz < 0) {
-      for (let i = 0; i < this.indices.length; i += 3) {
-        const t = this.indices[i + 1];
-        this.indices[i + 1] = this.indices[i + 2];
-        this.indices[i + 2] = t;
+      for (const arr of [this.indices, this.openIndices]) {
+        for (let i = 0; i < arr.length; i += 3) {
+          const t = arr[i + 1];
+          arr[i + 1] = arr[i + 2];
+          arr[i + 2] = t;
+        }
       }
       for (const s of this.slots) s.maskMesh.geometry.getIndex()!.needsUpdate = true;
     }
@@ -224,6 +280,7 @@ export class ThreeLayer {
       const f = faces[i];
       const on = !!f;
       s.maskMesh.visible = on && !!this.maskMat;
+      s.mouthMesh.visible = s.maskMesh.visible && !!this.mouthMat;
       s.anchor.visible = on && !!f.matrix;
       if (!on) return;
 
@@ -254,6 +311,25 @@ export class ThreeLayer {
         g.getAttribute("position").needsUpdate = true;
         this.checkWinding(g);
         g.computeVertexNormals();
+
+        if (s.mouthMesh.visible) {
+          // Inner-lip loop from the mask, centre pushed back as the mouth opens.
+          const mp = s.mouthPositions;
+          let ax = 0, ay = 0, az = 0;
+          LIPS_INNER.forEach((li, k) => {
+            mp[k * 3] = pp[li * 3];
+            mp[k * 3 + 1] = pp[li * 3 + 1];
+            mp[k * 3 + 2] = pp[li * 3 + 2];
+            ax += mp[k * 3]; ay += mp[k * 3 + 1]; az += mp[k * 3 + 2];
+          });
+          const wl = Math.hypot(pp[LIPS_INNER[0] * 3] - pp[LIPS_INNER[ML / 2] * 3], pp[LIPS_INNER[0] * 3 + 1] - pp[LIPS_INNER[ML / 2] * 3 + 1]);
+          mp[ML * 3] = ax / ML;
+          mp[ML * 3 + 1] = ay / ML;
+          mp[ML * 3 + 2] = az / ML - wl * (0.15 + f.mouthOpen * 0.35);
+          const mg = s.mouthMesh.geometry;
+          mg.getAttribute("position").needsUpdate = true;
+          mg.computeVertexNormals();
+        }
       }
     });
 
@@ -269,6 +345,7 @@ export class ThreeLayer {
   dispose() {
     for (const s of this.slots) if (s.headwear) this.disposeObject(s.headwear, this.maskMat);
     if (this.maskMat) this.disposeMaterial(this.maskMat);
+    if (this.mouthMat) this.disposeMaterial(this.mouthMat);
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }
