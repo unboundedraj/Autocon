@@ -16,6 +16,7 @@ import {
   Images,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Share2,
   ShieldCheck,
   SwitchCamera,
@@ -43,6 +44,9 @@ import {
 type CamState = "idle" | "starting" | "live" | "denied" | "unsupported" | "error";
 type Tab = "lenses" | "filters" | "backgrounds";
 const TAB_ORDER: Tab[] = ["lenses", "filters", "backgrounds"];
+const DEFAULT_SEL: Selection = {
+  lens: DEFAULT_LENS, filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true,
+};
 type Item = { id: string; name: string; visual: { emoji?: string; swatch?: string } };
 
 const MAX_CLIP_SECONDS = 60;
@@ -91,9 +95,7 @@ export default function MysticCam() {
   const [facing, setFacing] = useState<"user" | "environment">("user");
   const [hasMultipleCams, setHasMultipleCams] = useState(false);
   const [torch, setTorch] = useState<boolean | null>(null); // null = unsupported
-  const [sel, setSel] = useState<Selection>({
-    lens: DEFAULT_LENS, filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true,
-  });
+  const [sel, setSel] = useState<Selection>(DEFAULT_SEL);
   const [tab, setTab] = useState<Tab>("lenses");
   const [mode, setMode] = useState<"photo" | "video">("photo");
   const [timer, setTimer] = useState<0 | 3 | 10>(0);
@@ -281,6 +283,17 @@ export default function MysticCam() {
     if (id !== "none") showToast(name);
   };
 
+  const isDefault =
+    (Object.keys(DEFAULT_SEL) as (keyof Selection)[]).every((k) => sel[k] === DEFAULT_SEL[k]) && timer === 0 && !grid;
+
+  const resetAll = () => {
+    setSel(DEFAULT_SEL);
+    setTimer(0);
+    setGrid(false);
+    setTab("lenses");
+    showToast("Reset to defaults");
+  };
+
   const cycle = (t: Tab, step: number) => {
     const list = ITEMS[t];
     const idx = list.findIndex((i) => i.id === sel[TAB_KEY[t]]);
@@ -438,6 +451,7 @@ export default function MysticCam() {
         const i = TAB_ORDER.indexOf(tab);
         setTab(TAB_ORDER[(i + (e.key === "ArrowDown" ? 1 : -1) + TAB_ORDER.length) % TAB_ORDER.length]);
       } else if (e.key === "1" || e.key === "2" || e.key === "3") setTab(TAB_ORDER[Number(e.key) - 1]);
+      else if ((e.key === "r" || e.key === "R") && !e.ctrlKey && !e.metaKey && !e.altKey) resetAll();
       else if ((e.key === " " || e.key === "Enter") && el === document.body) { e.preventDefault(); onShutterClick(); }
     };
     window.addEventListener("keydown", onKey);
@@ -558,6 +572,16 @@ export default function MysticCam() {
               aria-pressed={!!sel.caption}
             >
               <Type className="size-4" strokeWidth={2.5} />
+            </button>
+            <button
+              type="button"
+              className="cam-btn disabled:opacity-40"
+              onClick={resetAll}
+              disabled={isDefault}
+              aria-label="Reset all effects to default (R)"
+              title="Reset all (R)"
+            >
+              <RotateCcw className="size-4" strokeWidth={2.5} />
             </button>
           </div>
         </div>
