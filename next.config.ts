@@ -9,7 +9,6 @@ const nextConfig: NextConfig = {
   env: {
     VITE_GROQ_API_KEY: process.env.VITE_GROQ_API_KEY ?? "",
     VITE_GROQ_MODEL: process.env.VITE_GROQ_MODEL ?? "",
-    VITE_GEMINI_API_KEY: process.env.VITE_GEMINI_API_KEY ?? "",
   },
 };
 

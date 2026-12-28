@@ -18,7 +18,6 @@ through to the browser at build time:
 | --- | --- |
 | `VITE_GROQ_API_KEY` | Tweet generator |
 | `VITE_GROQ_MODEL` | Optional Groq model override (default `openai/gpt-oss-120b`) |
-| `VITE_GEMINI_API_KEY` | Story 1 word meanings |
 
 These values end up in the client bundle. Move the API calls into a route handler
 before deploying publicly.
@@ -34,7 +33,7 @@ before deploying publicly.
 
 ## Layout
 
-- `src/app/` — routes (`/`, `/post1–3`, `/story1–3`, `/tweet`, `/engines/lens-cam`), root layout, PWA manifest
+- `src/app/` — routes (`/`, `/post1–3`, `/tweet`, `/engines/lens-cam`), root layout, PWA manifest
 - `src/views/` — the screens each route renders. Camera and editor screens load client-only.
 - `src/engines/camera/` — Lens Cam: WebGL pipeline, filters, backgrounds, MediaPipe tracking, three.js masks
 - `public/sw.js` — offline service worker (registered in production builds only)
