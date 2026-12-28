@@ -4,9 +4,11 @@
 //   front  – composited over everything, before the colour filter (lasers, confetti, flashes, aura)
 import type { Face, Hand, Pt } from "./vision";
 
-export type FxKind = "hearts" | "lasers" | "confetti" | "fireworks" | "lightning" | "shadow" | "rain" | "fire" | "sparkle" | "orb" | "bang";
+export type FxKind =
+  | "hearts" | "lasers" | "confetti" | "fireworks" | "lightning" | "shadow" | "rain" | "fire" | "sparkle" | "orb" | "bang"
+  | "coins" | "quake" | "party" | "rainbow" | "director" | "zap" | "shockwave";
 
-export const GESTURE_GUIDE: { kind: FxKind; emoji: string; gesture: string; effect: string }[] = [
+export const GESTURE_GUIDE: { kind: FxKind; emoji: string; gesture: string; effect: string; hands?: 2 }[] = [
   { kind: "hearts", emoji: "🫶", gesture: "Heart with both hands", effect: "Hearts float up behind you" },
   { kind: "lasers", emoji: "✊", gesture: "Make a fist", effect: "Laser eyes" },
   { kind: "confetti", emoji: "✌️", gesture: "Peace sign", effect: "Confetti shower" },
@@ -18,6 +20,13 @@ export const GESTURE_GUIDE: { kind: FxKind; emoji: string; gesture: string; effe
   { kind: "sparkle", emoji: "👌", gesture: "OK sign", effect: "Sparkles and a halo" },
   { kind: "bang", emoji: "👉", gesture: "Finger gun", effect: "Bang!" },
   { kind: "rain", emoji: "👎", gesture: "Thumbs down", effect: "Rain cloud over your head" },
+  { kind: "coins", emoji: "👍👍", gesture: "Two thumbs up", effect: "Gold coin jackpot", hands: 2 },
+  { kind: "quake", emoji: "✊✊", gesture: "Two fists", effect: "Earthquake", hands: 2 },
+  { kind: "party", emoji: "🙌", gesture: "Both hands up high", effect: "Party lights", hands: 2 },
+  { kind: "rainbow", emoji: "✌️✌️", gesture: "Two peace signs", effect: "Rainbow behind you", hands: 2 },
+  { kind: "zap", emoji: "👉👈", gesture: "Point with both hands", effect: "Lightning from your fingers", hands: 2 },
+  { kind: "shockwave", emoji: "🙏", gesture: "Palms pressed together", effect: "Shockwave", hands: 2 },
+  { kind: "director", emoji: "🎬", gesture: "Frame with both hands", effect: "Director mode", hands: 2 },
 ];
 
 export const FX_TITLE: Record<FxKind, string> = {
@@ -32,11 +41,19 @@ export const FX_TITLE: Record<FxKind, string> = {
   sparkle: "Perfect!",
   orb: "Power up!",
   bang: "Bang!",
+  coins: "Jackpot!",
+  quake: "Earthquake!",
+  party: "Party time!",
+  rainbow: "Rainbow!",
+  director: "Action!",
+  zap: "Unlimited power!",
+  shockwave: "Boom!",
 };
 
 const DURATION: Record<FxKind, number> = {
   hearts: 4, lasers: 2.6, confetti: 3.5, fireworks: 4, lightning: 3.2, shadow: 3.8,
   rain: 3.8, fire: 3.8, sparkle: 3, orb: 0.4, bang: 1.3,
+  coins: 3.6, quake: 2.6, party: 4.5, rainbow: 4.5, director: 4, zap: 2.6, shockwave: 1.4,
 };
 const CANNED: Record<string, { kind: FxKind; hold: number; min: number }> = {
   Closed_Fist: { kind: "lasers", hold: 5, min: 0.6 },
@@ -153,8 +170,17 @@ export class GestureFx {
   private cooldown = new Map<FxKind, number>();
   private holds = new Map<string, number>();
   private heartHold = 0;
-  private parts: Record<FxKind, P[]> = { hearts: [], lasers: [], confetti: [], fireworks: [], lightning: [], shadow: [], rain: [], fire: [], sparkle: [], orb: [], bang: [] };
+  private parts: Record<FxKind, P[]> = {
+    hearts: [], lasers: [], confetti: [], fireworks: [], lightning: [], shadow: [], rain: [], fire: [], sparkle: [], orb: [], bang: [],
+    coins: [], quake: [], party: [], rainbow: [], director: [], zap: [], shockwave: [],
+  };
   private rockets: Rocket[] = [];
+  /** Screen-shake offset (uv units) applied by the renderer's final pass. */
+  shake = { x: 0, y: 0 };
+  private shakeAmp = 0;
+  private zapTips: Pt[] = [];
+  private frameBox: { a: Pt; b: Pt } | null = null;
+  private twoHold = new Map<string, number>();
   private orb: { t0: number; last: number; a: Pt; b: Pt; tips: Pt[] } | null = null;
   private customHold = new Map<string, number>();
   private gunTip: { tip: Pt; dir: Pt } | null = null;
@@ -221,7 +247,7 @@ export class GestureFx {
 
   /** True while an effect is drawn behind the person (the renderer then needs the segmentation mask). */
   get needsMask() {
-    return ["hearts", "fireworks", "lightning", "shadow", "fire"].some((k) => this.active.has(k as FxKind));
+    return ["hearts", "fireworks", "lightning", "shadow", "fire", "party", "rainbow"].some((k) => this.active.has(k as FxKind));
   }
 
   /** Start an effect directly (also used by tests and the help sheet). */
@@ -233,6 +259,8 @@ export class GestureFx {
       return;
     }
     if (kind === "bang" && !this.gunTip) this.gunTip = { tip: origin, dir: { x: -0.7, y: -0.7 } };
+    if (kind === "zap" && !this.zapTips.length) this.zapTips = [{ x: origin.x - 150, y: origin.y }, { x: origin.x + 150, y: origin.y }];
+    if (kind === "director" && !this.frameBox) this.frameBox = { a: { x: origin.x - 200, y: origin.y - 150 }, b: { x: origin.x + 200, y: origin.y + 150 } };
     if (this.active.has(kind) || (this.cooldown.get(kind) ?? 0) > t) return;
     this.active.set(kind, { t0: t, origin });
     this.parts[kind] = [];
@@ -241,7 +269,50 @@ export class GestureFx {
     this.onTrigger?.(kind);
   }
 
-  private detect(hands: Hand[], t: number, W: number, H: number) {
+  /** Two-hand poses. Checked before the one-hand gestures, which they take priority over. */
+  private detectTwoHands(hands: Hand[], faces: Face[], t: number, H: number): boolean {
+    if (hands.length < 2) {
+      this.twoHold.clear();
+      return false;
+    }
+    const [a, b] = hands;
+    const fa = fingers(a), fb = fingers(b);
+    const size = (handSize(a) + handSize(b)) / 2;
+    const open = (f: ReturnType<typeof fingers>) => f.middle && f.ring && [f.index, f.pinky].some(Boolean);
+    const pointOnly = (f: ReturnType<typeof fingers>) => f.index && !f.middle && !f.ring && !f.pinky;
+    const palms = dist(a.pts[9], b.pts[9]);
+    const top = faces[0] ? faces[0].forehead.y : H * 0.3;
+    const both = (g: string) => a.gesture === g && b.gesture === g && a.score > 0.55 && b.score > 0.55;
+    const rules: [string, FxKind, boolean, Pt][] = [
+      // Palms pressed together (prayer / clap): hands open and touching
+      ["clap", "shockwave", open(fa) && open(fb) && palms < size * 0.8, { x: (a.pts[9].x + b.pts[9].x) / 2, y: (a.pts[9].y + b.pts[9].y) / 2 }],
+      // Both hands raised above the head
+      ["up", "party", open(fa) && open(fb) && a.pts[0].y < top && b.pts[0].y < top, a.pts[9]],
+      // Director's frame: thumb + index out on both hands, hands well apart
+      ["frame", "director", pointOnly(fa) && fa.thumb && pointOnly(fb) && fb.thumb && palms > size * 1.6, a.pts[9]],
+      // Pointing with both hands (thumbs tucked)
+      ["zap", "zap", pointOnly(fa) && !fa.thumb && pointOnly(fb) && !fb.thumb, a.pts[8]],
+      ["thumbs", "coins", both("Thumb_Up"), { x: (a.pts[9].x + b.pts[9].x) / 2, y: (a.pts[9].y + b.pts[9].y) / 2 }],
+      ["fists", "quake", both("Closed_Fist"), a.pts[9]],
+      ["peace", "rainbow", both("Victory"), a.pts[9]],
+    ];
+    for (const [name, kind, hit, at] of rules) {
+      const n = hit ? (this.twoHold.get(name) ?? 0) + 1 : 0;
+      this.twoHold.set(name, n);
+      if (!hit) continue;
+      // Live data for effects that follow the hands
+      if (kind === "zap") this.zapTips = [a.pts[8], b.pts[8]];
+      if (kind === "director") this.frameBox = { a: a.pts[8], b: b.pts[8] };
+      if (n >= 4) {
+        this.trigger(kind, t, at);
+        this.twoHold.set(name, 0);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private detect(hands: Hand[], faces: Face[], t: number, W: number, H: number) {
     // Two-hand heart: thumb tips together below, index tips together above, hollow in between.
     let heart: Pt | null = null;
     if (hands.length >= 2) {
@@ -253,6 +324,13 @@ export class GestureFx {
       if (thumbs < size * 0.7 && index < size * 0.7 && top.y < bottom.y && dist(top, bottom) > size * 0.45) {
         heart = { x: (top.x + bottom.x) / 2, y: (top.y + bottom.y) / 2 };
       }
+    }
+    // Palms pressed together beats the heart check (both have touching fingertips).
+    if (this.detectTwoHands(hands, faces, t, H)) {
+      this.holds.clear();
+      this.customHold.clear();
+      this.heartHold = 0;
+      return;
     }
     this.heartHold = heart ? this.heartHold + 1 : 0;
     if (heart && this.heartHold >= 4) {
@@ -321,7 +399,14 @@ export class GestureFx {
     for (const cv of [this.behind, this.front]) if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     const dt = Math.min(0.05, Math.max(0, t - this.lastT));
     this.lastT = t;
-    this.detect(hands, t, W, H);
+    this.detect(hands, faces, t, W, H);
+    // Keep following the hands for effects that track them live
+    if (this.active.has("zap") && hands.length >= 2) {
+      const tips = hands.filter((h) => fingers(h).index).map((h) => h.pts[8]);
+      if (tips.length) this.zapTips = tips;
+    }
+    this.shakeAmp *= 0.9;
+    this.shake = this.shakeAmp > 0.0005 ? { x: (Math.random() - 0.5) * this.shakeAmp, y: (Math.random() - 0.5) * this.shakeAmp } : { x: 0, y: 0 };
 
     const bc = this.bc, fc = this.fc;
     bc.clearRect(0, 0, W, H);
@@ -368,6 +453,21 @@ export class GestureFx {
         }
         case "sparkle": front = this.drawSparkle(fc, faces, s.origin, t, env, spawning, dt, W, H, k) || front; break;
         case "bang": front = this.drawBang(fc, age, dt, k) || front; break;
+        case "coins": front = this.drawCoins(fc, spawning, dt, W, H, k) || front; break;
+        case "quake": front = this.drawQuake(fc, age, env, spawning, dt, W, H, k) || front; break;
+        case "party": {
+          this.drawParty(bc, fc, t, env, W, H, k);
+          behind = true; front = true;
+          break;
+        }
+        case "rainbow": {
+          this.drawRainbow(bc, fc, faces, t, env, spawning, dt, W, H, k);
+          behind = true; front = true;
+          break;
+        }
+        case "director": front = this.drawDirector(fc, t, age, env, W, H, k) || front; break;
+        case "zap": front = this.drawZap(fc, env, W, H, k) || front; break;
+        case "shockwave": front = this.drawShockwave(fc, s.origin, age, W, H, k) || front; break;
       }
     }
     if (this.orb) {
@@ -944,5 +1044,349 @@ export class GestureFx {
     c.restore();
     if (age > 1.3 && !list.length) this.gunTip = null;
     return true;
+  }
+
+  // ------------------------------------------------------------------ two thumbs up: coin jackpot
+
+  private drawCoins(c: CanvasRenderingContext2D, spawning: boolean, dt: number, W: number, H: number, k: number) {
+    const list = this.parts.coins;
+    if (spawning) for (let i = 0; i < 40 * dt * 2; i++) if (Math.random() < 0.5) list.push({ x: rand(0, W), y: -40 * k, px: 0, py: 0, vx: rand(-40, 40) * k, vy: rand(200, 420) * k, age: 0, life: 3.5, size: rand(22, 38) * k, rot: rand(0, 6), vr: rand(4, 9), hue: rand(0, 6), kind: Math.random() < 0.15 ? 1 : 0 });
+    c.save();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+      p.age += dt;
+      if (p.age > p.life || p.y > H + 60 * k) { list.splice(i, 1); continue; }
+      p.vy += 700 * k * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+      if (p.y > H - p.size && p.vy > 0 && p.kind === 0 && Math.random() < 0.5) { p.vy *= -0.35; p.kind = 2; } // a little bounce
+      const sx = Math.abs(Math.cos(p.rot)); // spinning coin
+      const r = p.size;
+      c.globalAlpha = clamp01((p.life - p.age) / 0.5);
+      c.translate(p.x, p.y);
+      c.scale(Math.max(0.12, sx), 1);
+      const g = c.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
+      g.addColorStop(0, "#fff7c2"); g.addColorStop(0.45, "#fbbf24"); g.addColorStop(1, "#b45309");
+      c.fillStyle = g;
+      c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = "#92400e";
+      c.lineWidth = r * 0.1;
+      c.beginPath(); c.arc(0, 0, r * 0.72, 0, Math.PI * 2); c.stroke();
+      c.fillStyle = "#92400e";
+      c.font = `bold ${Math.round(r)}px Arial, sans-serif`;
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillText("$", 0, r * 0.05);
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      if (sx > 0.95) {
+        c.globalCompositeOperation = "lighter";
+        c.drawImage(this.star, p.x - r, p.y - r, r * 2, r * 2);
+        c.globalCompositeOperation = "source-over";
+      }
+    }
+    c.restore();
+    return list.length > 0;
+  }
+
+  // ------------------------------------------------------------------ two fists: earthquake
+
+  private quakeCracks: Pt[][] = [];
+
+  private drawQuake(c: CanvasRenderingContext2D, age: number, env: number, spawning: boolean, dt: number, W: number, H: number, k: number) {
+    if (this.first) {
+      // Jagged fissures from the bottom edge, each with a few side branches.
+      this.quakeCracks = [];
+      for (let i = 0; i < 5; i++) {
+        const x0 = W * (0.1 + i * 0.2) + rand(-W * 0.05, W * 0.05);
+        const main: Pt[] = [{ x: x0, y: H + 5 }];
+        let x = x0, y = H + 5, ang = -Math.PI / 2 + rand(-0.4, 0.4);
+        while (y > H * rand(0.3, 0.55)) {
+          ang += rand(-0.7, 0.7);
+          ang = Math.max(-Math.PI + 0.3, Math.min(-0.3, ang));
+          const step = rand(18, 40) * k;
+          x += Math.cos(ang) * step; y += Math.sin(ang) * step;
+          main.push({ x, y });
+        }
+        this.quakeCracks.push(main);
+        for (let b = 0; b < 3; b++) {
+          const from = main[Math.floor(rand(1, main.length - 1))];
+          const br: Pt[] = [from];
+          let bx = from.x, by = from.y, ba = -Math.PI / 2 + (Math.random() < 0.5 ? -1 : 1) * rand(0.6, 1.3);
+          for (let s = 0; s < 6; s++) { ba += rand(-0.5, 0.5); bx += Math.cos(ba) * 16 * k; by += Math.sin(ba) * 16 * k; br.push({ x: bx, y: by }); }
+          this.quakeCracks.push(br);
+        }
+      }
+    }
+    if (spawning) this.shakeAmp = Math.max(this.shakeAmp, 0.02 * (age < 0.3 ? 1.6 : 1));
+    const grow = clamp01(age / 0.6);
+    const list = this.parts.quake;
+    if (spawning) for (let i = 0; i < 50 * dt; i++) list.push({ x: rand(0, W), y: H * rand(0.6, 1), px: 0, py: 0, vx: rand(-40, 40) * k, vy: -rand(20, 80) * k, age: 0, life: rand(1, 2), size: rand(40, 110) * k, rot: 0, vr: 0, hue: 0, kind: 0 });
+    c.save();
+    // Darker, dustier frame
+    c.globalAlpha = 0.25 * env;
+    c.fillStyle = "#3b2f20";
+    c.fillRect(0, 0, W, H);
+    // Cracks opening up from the bottom
+    c.lineJoin = "round";
+    this.quakeCracks.forEach((pts, ci) => {
+      const main = ci % 4 === 0;
+      const n = Math.max(2, Math.floor(pts.length * grow));
+      // Hot glow under a dark gap, drawn as one continuous stroke per layer.
+      const seg = pts.slice(0, n);
+      for (const [col, w] of [["rgba(255,110,20,0.28)", main ? 18 : 10], ["rgba(12,8,4,0.96)", main ? 6 : 3.5], ["rgba(255,190,120,0.35)", main ? 1.4 : 0.9]] as const) {
+        c.globalAlpha = env;
+        c.strokeStyle = col;
+        c.lineWidth = w * k;
+        c.lineCap = "round";
+        c.lineJoin = "miter";
+        c.beginPath();
+        seg.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y)));
+        c.stroke();
+      }
+    });
+    // Dust
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+      p.age += dt;
+      if (p.age > p.life) { list.splice(i, 1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      c.globalAlpha = Math.sin((p.age / p.life) * Math.PI) * 0.35;
+      c.drawImage(this.smoke, p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+    }
+    c.restore();
+    return true;
+  }
+
+  // ------------------------------------------------------------------ hands up: party lights
+
+  private drawParty(bc: CanvasRenderingContext2D, fc: CanvasRenderingContext2D, t: number, env: number, W: number, H: number, k: number) {
+    const colors = ["255,60,160", "60,200,255", "255,220,60", "140,90,255", "60,255,150"];
+    // Dim room, then sweeping light cones from the ceiling (behind you)
+    bc.save();
+    bc.globalAlpha = 0.45 * env;
+    bc.fillStyle = "#0b0418";
+    bc.fillRect(0, 0, W, H);
+    bc.globalCompositeOperation = "lighter";
+    colors.forEach((col, i) => {
+      const x0 = W * (0.1 + i * 0.2);
+      const a = Math.sin(t * (1.2 + i * 0.3) + i) * 0.6;
+      const len = H * 1.3, half = 0.16;
+      const g = bc.createLinearGradient(x0, 0, x0 + Math.sin(a) * len, Math.cos(a) * len);
+      g.addColorStop(0, `rgba(${col},${0.55 * env})`);
+      g.addColorStop(1, `rgba(${col},0)`);
+      bc.fillStyle = g;
+      bc.beginPath();
+      bc.moveTo(x0, 0);
+      bc.lineTo(x0 + Math.sin(a - half) * len, Math.cos(a - half) * len);
+      bc.lineTo(x0 + Math.sin(a + half) * len, Math.cos(a + half) * len);
+      bc.closePath();
+      bc.fill();
+    });
+    bc.restore();
+    // Mirror ball and flying light specks in front
+    fc.save();
+    const bx = W / 2, by = 60 * k + Math.sin(t * 2) * 4 * k, br = 46 * k * env;
+    if (br > 1) {
+      fc.save();
+      fc.beginPath(); fc.arc(bx, by, br, 0, Math.PI * 2); fc.clip();
+      const g = fc.createRadialGradient(bx - br * 0.3, by - br * 0.3, br * 0.1, bx, by, br);
+      g.addColorStop(0, "#f8fafc"); g.addColorStop(1, "#64748b");
+      fc.fillStyle = g;
+      fc.fillRect(bx - br, by - br, br * 2, br * 2);
+      fc.strokeStyle = "rgba(30,41,59,0.6)";
+      fc.lineWidth = 1.2 * k;
+      for (let i = -4; i <= 4; i++) {
+        fc.beginPath(); fc.ellipse(bx + i * br * 0.22 + ((t * 30 * k) % (br * 0.22)), by, Math.abs(Math.cos(i * 0.35)) * br * 0.15 + 1, br, 0, 0, Math.PI * 2); fc.stroke();
+        fc.beginPath(); fc.moveTo(bx - br, by + i * br * 0.22); fc.lineTo(bx + br, by + i * br * 0.22); fc.stroke();
+      }
+      fc.restore();
+      fc.strokeStyle = "#94a3b8";
+      fc.lineWidth = 2 * k;
+      fc.beginPath(); fc.moveTo(bx, 0); fc.lineTo(bx, by - br); fc.stroke();
+    }
+    fc.globalCompositeOperation = "lighter";
+    for (let i = 0; i < 26; i++) {
+      const a = t * 0.9 + i * 2.4, r = (0.2 + (i % 5) * 0.17) * Math.max(W, H);
+      const x = bx + Math.cos(a) * r, y = by + Math.abs(Math.sin(a * 1.3)) * r;
+      const s = (10 + (i % 3) * 6) * k;
+      fc.globalAlpha = env * (0.5 + 0.5 * Math.sin(t * 8 + i));
+      fc.drawImage(this.star, x - s, y - s, s * 2, s * 2);
+    }
+    fc.restore();
+  }
+
+  // ------------------------------------------------------------------ two peace signs: rainbow
+
+  private drawRainbow(bc: CanvasRenderingContext2D, fc: CanvasRenderingContext2D, faces: Face[], t: number, env: number, spawning: boolean, dt: number, W: number, H: number, k: number) {
+    const f = faces[0];
+    // An arc that frames your head and shoulders, so it shows in the background around you.
+    const cx = f ? f.center.x : W / 2, cy = f ? f.center.y + f.width * 0.55 : H * 0.5;
+    const R = (f ? f.width * 1.65 : W * 0.6) * (0.75 + 0.25 * clamp01(env * 1.5));
+    const bands = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#3b82f6", "#6366f1", "#a855f7"];
+    const bw = R * 0.07;
+    bc.save();
+    bc.globalAlpha = 0.75 * env;
+    bc.filter = "blur(4px)";
+    bands.forEach((col, i) => {
+      bc.strokeStyle = col;
+      bc.lineWidth = bw;
+      bc.beginPath(); bc.arc(cx, cy, R - i * bw, Math.PI, 0); bc.stroke();
+    });
+    bc.filter = "none";
+    // Puffy clouds where the rainbow lands
+    bc.globalAlpha = env;
+    for (const sx of [-1, 1]) {
+      const x = cx + sx * (R - bw * 3), y = cy;
+      for (const [dx, dy, r] of [[-0.6, 0.1, 0.7], [0, -0.2, 0.9], [0.6, 0.1, 0.7]] as const) {
+        const g = bc.createRadialGradient(x + dx * bw * 4, y + dy * bw * 4 - bw, 0, x + dx * bw * 4, y + dy * bw * 4, r * bw * 5);
+        g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.7, "rgba(240,245,255,0.95)"); g.addColorStop(1, "rgba(220,230,250,0)");
+        bc.fillStyle = g;
+        bc.beginPath(); bc.arc(x + dx * bw * 4, y + dy * bw * 4, r * bw * 5, 0, Math.PI * 2); bc.fill();
+      }
+    }
+    bc.restore();
+    // Butterflies flutter up in front
+    const list = this.parts.rainbow;
+    if (spawning && Math.random() < 3 * dt) list.push({ x: rand(0, W), y: H + 20 * k, px: 0, py: 0, vx: rand(-40, 40) * k, vy: -rand(80, 160) * k, age: 0, life: rand(3, 5), size: rand(16, 28) * k, rot: 0, vr: 0, hue: Math.floor(rand(0, bands.length)), kind: 0 });
+    fc.save();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const p = list[i];
+      p.age += dt;
+      if (p.age > p.life || p.y < -40 * k) { list.splice(i, 1); continue; }
+      p.x += (p.vx + Math.sin(t * 2 + p.size) * 60 * k) * dt; p.y += p.vy * dt;
+      const flap = Math.abs(Math.sin(t * 14 + p.size));
+      fc.globalAlpha = clamp01((p.life - p.age) / 0.6);
+      fc.translate(p.x, p.y);
+      fc.fillStyle = bands[p.hue];
+      for (const s of [-1, 1]) {
+        fc.save();
+        fc.scale(s * (0.25 + flap * 0.75), 1);
+        fc.beginPath(); fc.ellipse(p.size * 0.5, -p.size * 0.25, p.size * 0.55, p.size * 0.4, 0.4, 0, Math.PI * 2); fc.fill();
+        fc.beginPath(); fc.ellipse(p.size * 0.4, p.size * 0.3, p.size * 0.35, p.size * 0.3, -0.4, 0, Math.PI * 2); fc.fill();
+        fc.restore();
+      }
+      fc.fillStyle = "#1f2937";
+      fc.fillRect(-p.size * 0.06, -p.size * 0.5, p.size * 0.12, p.size);
+      fc.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    fc.restore();
+  }
+
+  // ------------------------------------------------------------------ frame with both hands: director mode
+
+  private drawDirector(c: CanvasRenderingContext2D, t: number, age: number, env: number, W: number, H: number, k: number) {
+    const bar = H * 0.11 * clamp01(age / 0.4) * clamp01(env * 3);
+    c.save();
+    // Shutter flash on entry
+    if (age < 0.25) {
+      c.globalAlpha = (1 - age / 0.25) * 0.7;
+      c.fillStyle = "#ffffff";
+      c.fillRect(0, 0, W, H);
+    }
+    // Warm cinematic grade and letterbox bars
+    c.globalAlpha = 0.12 * env;
+    c.fillStyle = "#3b2a10";
+    c.fillRect(0, 0, W, H);
+    c.globalAlpha = 1;
+    c.fillStyle = "#000";
+    c.fillRect(0, 0, W, bar);
+    c.fillRect(0, H - bar, W, bar);
+    if (bar > 10 * k) {
+      const fs = Math.round(Math.min(bar * 0.38, 30 * k));
+      c.font = `${fs}px "IBM Plex Mono", ui-monospace, monospace`;
+      c.textBaseline = "middle";
+      c.fillStyle = "#f8fafc";
+      c.textAlign = "left";
+      if (Math.sin(t * 6) > 0) {
+        c.fillStyle = "#ef4444";
+        c.beginPath(); c.arc(24 * k, bar / 2, fs * 0.32, 0, Math.PI * 2); c.fill();
+      }
+      c.fillStyle = "#f8fafc";
+      c.fillText("REC", 24 * k + fs * 0.6, bar / 2);
+      c.textAlign = "right";
+      const secs = Math.floor(age);
+      c.fillText(`00:00:0${secs}:${String(Math.floor((age % 1) * 24)).padStart(2, "0")}`, W - 20 * k, bar / 2);
+      c.textAlign = "center";
+      c.fillText("SCENE 1 · TAKE 1", W / 2, H - bar / 2);
+    }
+    // Viewfinder brackets around the frame your hands make
+    const fb = this.frameBox;
+    if (fb) {
+      const x0 = Math.min(fb.a.x, fb.b.x), x1 = Math.max(fb.a.x, fb.b.x);
+      const y0 = Math.min(fb.a.y, fb.b.y), y1 = Math.max(fb.a.y, fb.b.y);
+      const L = Math.min(x1 - x0, y1 - y0) * 0.22;
+      c.strokeStyle = `rgba(255,255,255,${0.9 * env})`;
+      c.lineWidth = 3 * k;
+      for (const [x, y, sx, sy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]] as const) {
+        c.beginPath(); c.moveTo(x, y + sy * L); c.lineTo(x, y); c.lineTo(x + sx * L, y); c.stroke();
+      }
+      c.lineWidth = 1.5 * k;
+      const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+      c.beginPath(); c.moveTo(mx - 12 * k, my); c.lineTo(mx + 12 * k, my); c.moveTo(mx, my - 12 * k); c.lineTo(mx, my + 12 * k); c.stroke();
+    }
+    c.restore();
+    if (age > DURATION.director) this.frameBox = null;
+    return true;
+  }
+
+  // ------------------------------------------------------------------ point with both hands: finger lightning
+
+  private drawZap(c: CanvasRenderingContext2D, env: number, W: number, H: number, k: number) {
+    if (env <= 0.01) { this.zapTips = []; return false; }
+    this.shakeAmp = Math.max(this.shakeAmp, 0.004 * env);
+    c.save();
+    c.globalAlpha = 0.1 * env;
+    c.fillStyle = "#1e3a8a";
+    c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = "lighter";
+    c.lineCap = c.lineJoin = "round";
+    for (const tip of this.zapTips) {
+      for (let b = 0; b < 3; b++) {
+        const a = rand(0, Math.PI * 2), len = rand(0.25, 0.6) * Math.max(W, H);
+        const end = { x: tip.x + Math.cos(a) * len, y: tip.y + Math.sin(a) * len };
+        const pts = boltPath(tip, end, len * 0.22, 6);
+        for (const [col, w] of [["rgba(90,140,255,0.3)", 14], ["rgba(160,200,255,0.75)", 5], ["rgba(255,255,255,1)", 1.8]] as const) {
+          c.globalAlpha = env;
+          c.strokeStyle = col;
+          c.lineWidth = w * k;
+          c.beginPath();
+          pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
+          c.stroke();
+        }
+      }
+      const r = 60 * k * env;
+      c.drawImage(this.cyanGlow, tip.x - r, tip.y - r, r * 2, r * 2);
+    }
+    c.restore();
+    return true;
+  }
+
+  // ------------------------------------------------------------------ palms together: shockwave
+
+  private drawShockwave(c: CanvasRenderingContext2D, o: Pt, age: number, W: number, H: number, k: number) {
+    if (this.first) this.shakeAmp = 0.035;
+    const maxR = Math.hypot(W, H);
+    c.save();
+    if (age < 0.15) {
+      c.globalAlpha = (1 - age / 0.15) * 0.8;
+      c.fillStyle = "#ffffff";
+      c.fillRect(0, 0, W, H);
+    }
+    c.globalCompositeOperation = "lighter";
+    for (let i = 0; i < 3; i++) {
+      const a = age - i * 0.12;
+      if (a <= 0) continue;
+      const r = (a / 1.1) ** 0.7 * maxR;
+      const fade = clamp01(1 - a / 1.1);
+      for (const [col, w] of [["rgba(150,210,255,0.35)", 30], ["rgba(220,240,255,0.9)", 6]] as const) {
+        c.globalAlpha = fade;
+        c.strokeStyle = col;
+        c.lineWidth = w * k * (1 - i * 0.25);
+        c.beginPath(); c.arc(o.x, o.y, r, 0, Math.PI * 2); c.stroke();
+      }
+    }
+    const fr = 120 * k * clamp01(1 - age / 0.5);
+    if (fr > 1) c.drawImage(this.cyanGlow, o.x - fr, o.y - fr, fr * 2, fr * 2);
+    c.restore();
+    return age < 1.4;
   }
 }

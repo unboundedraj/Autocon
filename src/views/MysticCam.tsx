@@ -670,14 +670,21 @@ export default function MysticCam() {
                 <X className="size-4" />
               </button>
             </div>
-            <ul className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] leading-tight">
-              {GESTURE_GUIDE.map((g) => (
-                <li key={g.kind} className="flex items-center gap-1.5">
-                  <span aria-hidden className="text-lg">{g.emoji}</span>
-                  <span><span className="font-bold">{g.gesture}</span><br />{g.effect}</span>
-                </li>
+            <div className="no-scrollbar max-h-[42vh] overflow-y-auto">
+              {([["One hand", GESTURE_GUIDE.filter((g) => g.hands !== 2)], ["Two hands", GESTURE_GUIDE.filter((g) => g.hands === 2)]] as const).map(([title, list]) => (
+                <section key={title} className="mt-1.5">
+                  <h3 className="text-[10px] font-bold uppercase tracking-wider text-muted">{title}</h3>
+                  <ul className="mt-0.5 grid grid-cols-2 gap-x-3 gap-y-1 text-[10.5px] leading-tight">
+                    {list.map((g) => (
+                      <li key={g.kind} className="flex items-center gap-1.5">
+                        <span aria-hidden className="shrink-0 text-base">{g.emoji}</span>
+                        <span><span className="font-bold">{g.gesture}</span><br />{g.effect}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               ))}
-            </ul>
+            </div>
           </div>
         )}
 

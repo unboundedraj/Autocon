@@ -352,7 +352,7 @@ export class MysticCamRenderer {
       prog = g.program("filter:none", buildFilterShader(FILTERS_BY_ID.get("none")!));
     }
     g.draw(prog, null, { u_src: cur.tex }, {
-      u_res: [W, H], u_time: t, u_intensity: fx.adjustable ? this.sel.intensity : 1,
+      u_res: [W, H], u_time: t, u_intensity: fx.adjustable ? this.sel.intensity : 1, u_shake: fxOn.front || fxOn.behind ? [this.fx.shake.x, this.fx.shake.y] : [0, 0],
     });
 
     // ---- compose

@@ -19,8 +19,9 @@ uniform sampler2D u_src;
 uniform vec2 u_res;
 uniform float u_time;
 uniform float u_intensity;
+uniform vec2 u_shake; // screen-shake offset from gesture effects; zero otherwise
 
-vec3 tex(vec2 uv) { return texture(u_src, clamp(uv, 0.0, 1.0)).rgb; }
+vec3 tex(vec2 uv) { return texture(u_src, clamp(uv + u_shake, 0.0, 1.0)).rgb; }
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 vec3 contrast(vec3 c, float k) { return (c - 0.5) * k + 0.5; }
