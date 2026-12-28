@@ -13,7 +13,7 @@ type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
 async function chat(messages: ChatMessage[], signal?: AbortSignal): Promise<string> {
   if (!API_KEY) {
-    throw new Error("Missing VITE_GROQ_API_KEY. Add it to vite-project/.env and restart the dev server.");
+    throw new Error("Missing VITE_GROQ_API_KEY. Add it to .env and restart the dev server.");
   }
 
   const body: Record<string, unknown> = {
