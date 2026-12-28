@@ -44,9 +44,11 @@ import {
 type CamState = "idle" | "starting" | "live" | "denied" | "unsupported" | "error";
 type Tab = "lenses" | "filters" | "backgrounds";
 const TAB_ORDER: Tab[] = ["lenses", "filters", "backgrounds"];
-const DEFAULT_SEL: Selection = {
+const START_SEL: Selection = {
   lens: DEFAULT_LENS, filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true,
 };
+/** What the reset button returns to: like the start, but with no mask. */
+const RESET_SEL: Selection = { ...START_SEL, lens: "none" };
 type Item = { id: string; name: string; visual: { emoji?: string; swatch?: string } };
 
 const MAX_CLIP_SECONDS = 60;
@@ -95,7 +97,7 @@ export default function MysticCam() {
   const [facing, setFacing] = useState<"user" | "environment">("user");
   const [hasMultipleCams, setHasMultipleCams] = useState(false);
   const [torch, setTorch] = useState<boolean | null>(null); // null = unsupported
-  const [sel, setSel] = useState<Selection>(DEFAULT_SEL);
+  const [sel, setSel] = useState<Selection>(START_SEL);
   const [tab, setTab] = useState<Tab>("lenses");
   const [mode, setMode] = useState<"photo" | "video">("photo");
   const [timer, setTimer] = useState<0 | 3 | 10>(0);
@@ -284,10 +286,10 @@ export default function MysticCam() {
   };
 
   const isDefault =
-    (Object.keys(DEFAULT_SEL) as (keyof Selection)[]).every((k) => sel[k] === DEFAULT_SEL[k]) && timer === 0 && !grid;
+    (Object.keys(RESET_SEL) as (keyof Selection)[]).every((k) => sel[k] === RESET_SEL[k]) && timer === 0 && !grid;
 
   const resetAll = () => {
-    setSel(DEFAULT_SEL);
+    setSel(RESET_SEL);
     setTimer(0);
     setGrid(false);
     setTab("lenses");
