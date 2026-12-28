@@ -33,7 +33,7 @@ before deploying publicly.
 
 ## Layout
 
-- `src/app/` — routes (`/`, `/post1–3`, `/tweet`, `/engines/lens-cam`), root layout, PWA manifest
+- `src/app/` — routes (`/`, `/square-post`, `/tweet`, `/engines/lens-cam`), root layout, PWA manifest
 - `src/views/` — the screens each route renders. Camera and editor screens load client-only.
 - `src/engines/camera/` — Lens Cam: WebGL pipeline, filters, backgrounds, MediaPipe tracking, three.js masks
 - `public/sw.js` — offline service worker (registered in production builds only)

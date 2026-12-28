@@ -7,9 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   ArrowRight,
   Download,
-  Image as ImageIcon,
   Layers,
-  LayoutGrid,
   MessageSquareText,
   MousePointerClick,
   PenLine,
@@ -40,9 +38,7 @@ const toneBg: Record<Tone, string> = {
 };
 
 const tools: Tool[] = [
-  { name: "Post 1", path: "/post1", kind: "Post", description: "Scroll-stopping single posts with bold, editorial type.", icon: ImageIcon, tone: "primary" },
-  { name: "Post 2", path: "/post2", kind: "Post", description: "Multi-slide carousels you can tweak card by card.", icon: Layers, tone: "warning" },
-  { name: "Post 3", path: "/post3", kind: "Post", description: "Formatted content cards for quick visual explainers.", icon: LayoutGrid, tone: "success" },
+  { name: "Square Post", path: "/square-post", kind: "Post", description: "Square carousel slides you can tweak card by card, then download in HQ.", icon: Layers, tone: "warning" },
   { name: "Tweet", path: "/tweet", kind: "Tweet", description: "Turn a sentence or definition into a ready-to-post tweet.", icon: MessageSquareText, tone: "danger" },
 ];
 

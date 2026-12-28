@@ -1,9 +1,12 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from 'react';
+import { toPng } from 'html-to-image';
+
+type SlideType = 'thumbnail' | 'slide' | 'closing';
 
 interface Slide {
-  type: 'thumbnail' | 'slide' | 'closing';
+  type: SlideType;
   text: string;
   fontFamily: string;
   fontSize: number;
@@ -24,10 +27,124 @@ const closingImageArray = [
   'https://via.placeholder.com/675x675/3a3a3a/ffffff?text=Logo+3',
 ];
 
-function Post2() {
+const createNewSlide = (type: SlideType): Slide => ({
+  type,
+  text: '',
+  fontFamily: 'Times New Roman',
+  fontSize: 24,
+  bgColor: '#FFFFFF',
+  bgImage: null,
+  bgFit: 'width',
+  fontColor: '#000000',
+  bold: false,
+  italic: false,
+  highlightColor: '#ff0000',
+  highlightedWords: [],
+  currentImage: 0,
+});
+
+interface SlideCardProps {
+  slide: Slide;
+  index: number;
+  onSelect?: (index: number) => void;
+  onToggleHighlight?: (index: number, word: string) => void;
+  setCardRef?: (index: number, node: HTMLDivElement | null) => void;
+  className?: string;
+}
+
+/** One 625×625 slide. Interactive in the editor; passive in the off-screen export layer. */
+function SlideCard({ slide, index, onSelect, onToggleHighlight, setCardRef, className = '' }: SlideCardProps) {
+  const style: React.CSSProperties = {
+    fontFamily: slide.fontFamily,
+    fontSize: `${slide.fontSize}px`,
+    backgroundColor: slide.bgColor,
+    backgroundImage: slide.bgImage ? `url("${slide.bgImage}")` : 'none',
+    backgroundSize: slide.bgImage
+      ? (slide.bgFit === 'height' ? 'auto 100%' : '100% auto')
+      : 'cover',
+    backgroundPosition: 'center center',
+    backgroundRepeat: 'no-repeat',
+    color: slide.fontColor,
+    fontWeight: slide.bold ? 'bold' : 'normal',
+    fontStyle: slide.italic ? 'italic' : 'normal',
+    position: 'relative' as const,
+    width: '625px',
+    height: '625px',
+    overflow: 'hidden',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    textAlign: 'center',
+  };
+
+  const lines = slide.text.split('\n');
+
+  return (
+    <div
+      ref={(el) => setCardRef?.(index, el)}
+      className={`shadow-xl rounded overflow-hidden ${className}`}
+      style={style}
+      onClick={() => onSelect?.(index)}
+    >
+      {slide.type === 'closing' ? (
+        <>
+          <div className="absolute inset-0" style={{
+            border: `8px solid ${slide.bgColor}`,
+            borderRadius: '0px',
+            backgroundColor: slide.bgColor
+          }}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- html-to-image needs a plain <img> to capture the slide */}
+            <img
+              src={closingImageArray[slide.currentImage]}
+              alt="closing"
+              className="w-full h-full object-contain rounded"
+            />
+          </div>
+          <div className="absolute bottom-2 w-full text-center text-gray-400 px-2 whitespace-pre-line">
+            {slide.text}
+          </div>
+        </>
+      ) : (
+        <div className="p-4 z-10 whitespace-pre-line">
+          {lines.map((line, lineIndex) => (
+            <React.Fragment key={lineIndex}>
+              {line.split(/(\s+)/).map((word, wordIndex) => {
+                const trimmed = word.trim();
+                if (!trimmed) return word;
+                const isHighlighted = slide.highlightedWords.includes(trimmed);
+                return (
+                  <span
+                    key={wordIndex}
+                    onClick={(e) => {
+                      if (!onToggleHighlight) return;
+                      e.stopPropagation();
+                      onToggleHighlight(index, trimmed);
+                    }}
+                    style={{
+                      backgroundColor: isHighlighted ? slide.highlightColor : 'transparent',
+                      cursor: onToggleHighlight ? 'pointer' : 'default',
+                      padding: '0 2px',
+                      borderRadius: '4px',
+                    }}
+                  >
+                    {word}
+                  </span>
+                );
+              })}
+              {lineIndex < lines.length - 1 && <br />}
+            </React.Fragment>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SquarePost() {
   const [slides, setSlides] = useState<Slide[]>([]);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
-  const slideRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [downloading, setDownloading] = useState(false);
+  const exportRefs = useRef<(HTMLDivElement | null)[]>([]);
   const previewRef = useRef<HTMLDivElement | null>(null);
 
   const addSlide = () => {
@@ -43,59 +160,66 @@ function Post2() {
     setSelectedIndex(slides.length);
   };
 
-  const createNewSlide = (type: 'thumbnail' | 'slide' | 'closing'): Slide => ({
-    type,
-    text: '',
-    fontFamily: 'Times New Roman',
-    fontSize: 24,
-    bgColor: '#FFFFFF',
-    bgImage: null,
-    bgFit: 'width',
-    fontColor: '#000000',
-    bold: false,
-    italic: false,
-    highlightColor: '#ff0000',
-    highlightedWords: [],
-    currentImage: 0,
-  });
-
+  // Ctrl + ↑/↓ adjusts the selected slide's font size.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (selectedIndex === null || !e.ctrlKey) return;
-
-      const currentSlide = slides[selectedIndex];
-      if (!currentSlide) return;
-
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
-
-      switch (e.key) {
-        case 'ArrowUp':
-          e.preventDefault();
-          updateSlide(selectedIndex, 'fontSize', Math.min(currentSlide.fontSize + 2, 72));
-          break;
-        case 'ArrowDown':
-          e.preventDefault();
-          updateSlide(selectedIndex, 'fontSize', Math.max(currentSlide.fontSize - 2, 12));
-          break;
-        default:
-          break;
-      }
+      const step = e.key === 'ArrowUp' ? 2 : e.key === 'ArrowDown' ? -2 : 0;
+      if (!step) return;
+      e.preventDefault();
+      setSlides((prev) => prev.map((slide, i) =>
+        i === selectedIndex ? { ...slide, fontSize: Math.min(72, Math.max(12, slide.fontSize + step)) } : slide,
+      ));
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedIndex, slides]);
+  }, [selectedIndex]);
 
-  const updateSlide = (index: number, key: keyof Slide, value: any) => {
-    const updated = [...slides];
-    updated[index] = { ...updated[index], [key]: value };
-    setSlides(updated);
+  const updateSlide = <K extends keyof Slide>(index: number, key: K, value: Slide[K]) => {
+    setSlides((prev) => {
+      const updated = [...prev];
+      updated[index] = { ...updated[index], [key]: value };
+      return updated;
+    });
   };
 
-  const updateAllSlides = (key: keyof Slide, value: any) => {
-    const updated = slides.map(slide => ({ ...slide, [key]: value }));
-    setSlides(updated);
+  const updateAllSlides = <K extends keyof Slide>(key: K, value: Slide[K]) => {
+    setSlides((prev) => prev.map(slide => ({ ...slide, [key]: value })));
+  };
+
+  /** Export every slide as a high-resolution PNG (rendered off-screen at full size). */
+  const downloadAllSlides = async () => {
+    if (!slides.length || downloading) return;
+    setDownloading(true);
+    try {
+      if (document.fonts?.ready) await document.fonts.ready;
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+
+      for (let index = 0; index < slides.length; index += 1) {
+        const node = exportRefs.current[index];
+        if (!node) continue;
+        const dataUrl = await toPng(node, {
+          cacheBust: true,
+          pixelRatio: Math.max(2, window.devicePixelRatio * 2),
+          skipAutoScale: true,
+          // Slides use system fonts; skipping web-font embedding avoids reading the
+          // cross-origin Google Fonts stylesheet (which the browser blocks).
+          skipFonts: true,
+        });
+        const link = document.createElement('a');
+        link.download = `square-post-slide-${index + 1}.png`;
+        link.href = dataUrl;
+        link.click();
+      }
+    } catch (error) {
+      console.error('Download failed', error);
+      alert('Could not export slides. Please check images/fonts and try again.');
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const toggleHighlight = (index: number, word: string) => {
@@ -113,109 +237,18 @@ function Post2() {
     updateSlide(index, 'currentImage', newImageIndex);
   };
 
-  interface RenderSlideProps {
-    slide: Slide;
-    index: number;
-  }
-
-  const RenderSlide: React.FC<RenderSlideProps> = ({ slide, index }) => {
-    const style: React.CSSProperties = {
-      fontFamily: slide.fontFamily,
-      fontSize: `${slide.fontSize}px`,
-      backgroundColor: slide.bgColor,
-      backgroundImage: slide.bgImage ? `url("${slide.bgImage}")` : 'none',
-      backgroundSize: slide.bgImage
-        ? (slide.bgFit === 'height' ? 'auto 100%' : '100% auto')
-        : 'cover',
-      backgroundPosition: 'center center',
-      backgroundRepeat: 'no-repeat',
-      color: slide.fontColor,
-      fontWeight: slide.bold ? 'bold' : 'normal',
-      fontStyle: slide.italic ? 'italic' : 'normal',
-      position: 'relative' as const,
-      width: '625px',
-      height: '625px',
-      overflow: 'hidden',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      textAlign: 'center',
-    };
-
-    const renderTextWithHighlights = () => {
-      return slide.text.split('\n').map((line, lineIndex) => (
-        <React.Fragment key={lineIndex}>
-          {line.split(/(\s+)/).map((word, wordIndex) => {
-            const trimmed = word.trim();
-            if (!trimmed) return word;
-            const isHighlighted = slide.highlightedWords.includes(trimmed);
-            return (
-              <span
-                key={wordIndex}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleHighlight(index, trimmed);
-                }}
-                style={{
-                  backgroundColor: isHighlighted ? slide.highlightColor : 'transparent',
-                  cursor: 'pointer',
-                  padding: '0 2px',
-                  borderRadius: '4px',
-                }}
-              >
-                {word}
-              </span>
-            );
-          })}
-          {lineIndex < slide.text.split('\n').length - 1 && <br />}
-        </React.Fragment>
-      ));
-    };
-
-    return (
-      <div
-        ref={(el) => {
-          slideRefs.current[index] = el;
-        }}
-        className="m-2 shadow-xl rounded overflow-hidden"
-        style={style}
-        onClick={() => setSelectedIndex(index)}
-      >
-        {slide.type === 'closing' ? (
-          <>
-            <div className="absolute inset-0" style={{
-              border: `8px solid ${slide.bgColor}`,
-              borderRadius: '0px',
-              backgroundColor: slide.bgColor
-            }}>
-              <img
-                src={closingImageArray[slide.currentImage]}
-                alt="closing"
-                className="w-full h-full object-contain rounded"
-              />
-            </div>
-            <div className="absolute bottom-2 w-full text-center text-gray-400 px-2 whitespace-pre-line">
-              {slide.text}
-            </div>
-          </>
-        ) : (
-          <div className="p-4 z-10 whitespace-pre-line">
-            {renderTextWithHighlights()}
-          </div>
-        )}
-      </div>
-    );
-  };
-
   return (
     <div className="flex flex-col items-center p-4">
       <div className="relative w-full max-w-[720px] overflow-hidden" ref={previewRef}>
         {selectedIndex !== null && slides[selectedIndex] && (
           <div className="relative inline-block">
             <div className="relative">
-              <RenderSlide
+              <SlideCard
                 slide={slides[selectedIndex]}
                 index={selectedIndex}
+                onSelect={setSelectedIndex}
+                onToggleHighlight={toggleHighlight}
+                className="m-2"
               />
             </div>
             {/* Top left corner circle */}
@@ -335,6 +368,13 @@ function Post2() {
             Add Closing Slide
           </button>
         )}
+        <button
+          className="px-4 py-2 bg-black hover:bg-gray-800 text-white rounded-lg shadow-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          onClick={downloadAllSlides}
+          disabled={!slides.length || downloading}
+        >
+          {downloading ? 'Downloading…' : 'Download All (HQ)'}
+        </button>
       </div>
 
       {selectedIndex !== null && slides[selectedIndex] && (
@@ -659,8 +699,25 @@ The term / phrase is:
           </div>
         </div>
       )}
+
+      <div
+        aria-hidden
+        style={{ position: 'fixed', left: '-10000px', top: 0, pointerEvents: 'none', zIndex: -1 }}
+      >
+        {slides.map((slide, index) => (
+          <div key={`export-${index}`} className="mb-2">
+            <SlideCard
+              slide={slide}
+              index={index}
+              setCardRef={(cardIndex, node) => {
+                exportRefs.current[cardIndex] = node;
+              }}
+            />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-export default Post2;
+export default SquarePost;
