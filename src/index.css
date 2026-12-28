@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* `dark:` utilities follow the .dark class on <html> (set by the theme toggle). */
+@custom-variant dark (&:where(.dark, .dark *));
+
 /*
  * Creative theme (typeui.sh/design-skills/creative)
  * Playful, character-driven, expressive type, bold graphics.
@@ -28,9 +31,9 @@
   --text-t32: 32px;
 
   /* Hard comic shadows */
-  --shadow-pop-sm: 3px 3px 0 0 #111827;
-  --shadow-pop: 6px 6px 0 0 #111827;
-  --shadow-pop-lg: 10px 10px 0 0 #111827;
+  --shadow-pop-sm: 3px 3px 0 0 var(--color-ink);
+  --shadow-pop: 6px 6px 0 0 var(--color-ink);
+  --shadow-pop-lg: 10px 10px 0 0 var(--color-ink);
 
   --animate-marquee: marquee 28s linear infinite;
   --animate-wiggle: wiggle 3.5s ease-in-out infinite;
@@ -151,4 +154,35 @@
 
   .no-scrollbar { scrollbar-width: none; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
+}
+
+/* ---------------------------------------------------------------------------
+ * Dark mode: the Creative theme is built on tokens, so swapping their values
+ * flips every themed screen. Ink (text, outlines, comic shadows) goes light,
+ * paper and surfaces go dark.
+ */
+.dark {
+  --color-paper: #0e1016;
+  --color-surface: #1a1d27;
+  --color-ink: #f2ede3;
+  --color-muted: #a7adba;
+}
+.dark .theme-creative {
+  color-scheme: dark;
+}
+
+/* Screens that keep their own look in both modes (Lens Cam is camera-dark by design). */
+.force-light {
+  --color-paper: #fff8ec;
+  --color-surface: #ffffff;
+  --color-ink: #111827;
+  --color-muted: #4b5563;
+  color-scheme: light;
+}
+
+@layer components {
+  /* Text on accent fills stays dark in both modes (light text on orange/blue fails contrast). */
+  :is(.bg-primary, .bg-secondary, .bg-warning, .bg-success, .bg-danger) {
+    color: #111827;
+  }
 }

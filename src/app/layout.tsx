@@ -2,6 +2,9 @@ import type { Metadata, Viewport } from "next";
 import "../index.css";
 import ServiceWorker from "@/components/ServiceWorker";
 
+// Runs before first paint: saved choice, else the system setting. Avoids a light flash in dark mode.
+const THEME_SCRIPT = `try{var t=localStorage.getItem("theme");if(t?t==="dark":matchMedia("(prefers-color-scheme: dark)").matches)document.documentElement.classList.add("dark")}catch(e){}`;
+
 export const metadata: Metadata = {
   title: "Unbounded Raj — Content Automation",
   description: "Unbounded Raj — make scroll-stopping posts, stories and tweets in a click.",
@@ -18,8 +21,9 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         {/* eslint-disable-next-line @next/next/no-page-custom-font -- shared by every route via the root layout */}

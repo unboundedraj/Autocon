@@ -469,7 +469,7 @@ export default function LensCam() {
   const clipPct = Math.min(1, elapsed / MAX_CLIP_SECONDS);
 
   return (
-    <div className="theme-creative relative h-[100dvh] overflow-hidden bg-black text-surface">
+    <div className="theme-creative force-light relative h-[100dvh] overflow-hidden bg-black text-surface">
       <h1 className="sr-only">Lens Cam: privacy camera with full-face masks, filters and backgrounds</h1>
 
       {/* ------------------------------------------------ stage: fills the whole screen */}

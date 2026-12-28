@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import ThemeToggle from "@/components/ThemeToggle";
 import { ArrowLeft, Check, Copy, Loader2, RefreshCw, Send, Sparkles, Zap } from "lucide-react";
 import { generateTweet, TWEET_LIMIT } from "../api/groq";
 
@@ -76,9 +77,12 @@ export default function Tweet() {
             </span>
             <span className="font-display text-t24 tracking-wide">Unbounded Raj</span>
           </Link>
-          <Link href="/#tools" className="inline-flex items-center gap-1 text-sm font-semibold underline-offset-4 hover:underline">
-            <ArrowLeft aria-hidden className="size-4" /> All tools
-          </Link>
+          <div className="flex items-center gap-4">
+            <Link href="/#tools" className="inline-flex items-center gap-1 text-sm font-semibold underline-offset-4 hover:underline">
+              <ArrowLeft aria-hidden className="size-4" /> All tools
+            </Link>
+            <ThemeToggle />
+          </div>
         </nav>
       </header>
 
@@ -150,7 +154,7 @@ export default function Tweet() {
           </button>
 
           {error && (
-            <p role="alert" className="mt-4 rounded-xl border-[3px] border-danger bg-surface p-3 text-sm font-semibold text-danger">
+            <p role="alert" className="mt-4 rounded-xl border-[3px] border-danger bg-surface p-3 text-sm font-semibold text-danger dark:text-red-400">
               {error}
             </p>
           )}
@@ -178,7 +182,7 @@ export default function Tweet() {
             <p
               id="tweet-count"
               aria-live="polite"
-              className={`mt-1 text-right text-xs font-bold ${overLimit ? "text-danger" : "text-muted"}`}
+              className={`mt-1 text-right text-xs font-bold ${overLimit ? "text-danger dark:text-red-400" : "text-muted"}`}
             >
               {tweet.length}/{TWEET_LIMIT}{overLimit && " · too long for X"}
             </p>

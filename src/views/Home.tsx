@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import ThemeToggle from "@/components/ThemeToggle";
 import { useEffect, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -98,9 +99,12 @@ function Nav() {
           <li><a href="#tools" className="underline-offset-4 hover:underline">Tools</a></li>
           <li><a href="#how" className="underline-offset-4 hover:underline">How it works</a></li>
         </ul>
-        <a href="#tools" className="btn-pop bg-primary min-h-11 px-4 py-2 text-t20 shadow-pop-sm">
-          Start creating
-        </a>
+        <div className="flex items-center gap-3">
+          <ThemeToggle />
+          <a href="#tools" className="btn-pop bg-primary min-h-11 px-4 py-2 text-t20 shadow-pop-sm">
+            Start creating
+          </a>
+        </div>
       </nav>
     </header>
   );
@@ -151,7 +155,7 @@ function HeroVisual() {
 
       {/* Story card */}
       <div className="absolute left-0 top-6 w-36 rotate-[-8deg] rounded-2xl border-[3px] border-ink bg-secondary p-3 shadow-pop sm:w-48">
-        <div className="flex h-56 flex-col justify-between sm:h-72 rounded-xl border-[3px] border-ink bg-surface p-4">
+        <div className="flex h-56 flex-col justify-between sm:h-72 rounded-xl border-[3px] border-ink bg-surface p-4 text-ink">
           <span className="w-fit rounded-full border-2 border-ink bg-warning px-2 text-xs font-bold">STORY</span>
           <div>
             <p className="font-display text-t24 leading-none sm:text-t32">Serendipity</p>
@@ -213,7 +217,7 @@ function Hero() {
             <br />
             <RotatingWord />
             <br />
-            that <span className="text-danger [-webkit-text-stroke:2px_#111827]">pop.</span>
+            that <span className="text-danger [-webkit-text-stroke:2px_var(--color-ink)]">pop.</span>
           </h1>
           <p className="mt-8 max-w-xl text-base leading-relaxed text-muted">
             Pick a template, drop in your words and export a polished post, story or tweet in seconds.
@@ -249,12 +253,12 @@ function Hero() {
 function Marquee() {
   const row = [...marqueeItems, ...marqueeItems];
   return (
-    <div aria-hidden className="overflow-hidden border-b-[3px] border-ink bg-warning py-3 text-ink">
+    <div aria-hidden className="overflow-hidden border-b-[3px] border-ink bg-warning py-3">
       <div className="flex w-max animate-marquee gap-8">
         {row.map((t, idx) => (
           <span key={idx} className="flex items-center gap-8 font-display text-t32 tracking-wide">
             {t}
-            <Star className="size-6 fill-ink text-ink" />
+            <Star className="size-6 fill-current" />
           </span>
         ))}
       </div>
@@ -378,7 +382,7 @@ function Engines() {
       <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
         <div className="flex flex-wrap items-end justify-between gap-6">
           <div>
-            <p className="text-sm font-bold uppercase tracking-widest text-warning">Automation engines</p>
+            <p className="text-sm font-bold uppercase tracking-widest text-warning dark:text-amber-700">Automation engines</p>
             <h2 className="mt-2 max-w-3xl text-[clamp(40px,6vw,72px)] uppercase">
               Choose your social media automation engine
             </h2>
@@ -403,7 +407,7 @@ function HowItWorks() {
   return (
     <section id="how" className="scroll-mt-20 border-b-[3px] border-ink">
       <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6">
-        <p className="text-sm font-bold uppercase tracking-widest text-danger">How it works</p>
+        <p className="text-sm font-bold uppercase tracking-widest text-danger dark:text-red-400">How it works</p>
         <h2 className="mt-2 text-[clamp(44px,6vw,72px)] uppercase">Three steps. That&rsquo;s it.</h2>
         <ol className="mt-12 grid gap-8 md:grid-cols-3">
           {steps.map((s, idx) => {
