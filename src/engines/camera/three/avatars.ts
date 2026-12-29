@@ -11,8 +11,29 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Expression } from "../vision";
+import { fox } from "./fox";
 
-export type Avatar = { root: THREE.Object3D; update: (e: Expression, t: number) => void };
+export type AvatarContext = {
+  /** The tracked head in camera space. */
+  head: THREE.Matrix4;
+  /** Raw blendshape scores under their ARKit names. */
+  shapes: ReadonlyMap<string, number>;
+  /** Direction toward the key light, in camera space. */
+  light: THREE.Vector3;
+  lightColor: THREE.Color;
+  keyPower: number;
+  /** Brightness of the surrounding studio. */
+  ambient: number;
+};
+export type Avatar = {
+  root: THREE.Object3D;
+  update: (e: Expression, t: number, ctx: AvatarContext) => void;
+  /** False while a model is loading: nothing is drawn, so the privacy shield stays up. */
+  ready?: boolean;
+  settled?: Promise<void>;
+  /** 0 (low) to 2 (high). */
+  setDetail?: (level: 0 | 1 | 2) => void;
+};
 
 const Z = new THREE.Vector3(0, 0, 1);
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -919,4 +940,4 @@ function gizmo(): Avatar {
   };
 }
 
-export const AVATARS: Record<string, () => Avatar> = { gizmo, pip, monster, pumpkin, robot };
+export const AVATARS: Record<string, () => Avatar> = { fox, gizmo, pip, monster, pumpkin, robot };

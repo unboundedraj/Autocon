@@ -40,7 +40,7 @@ export default function MysticCamLab() {
           {LAB_LENSES.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select>
         <button type="button" className="border px-2 py-1 disabled:opacity-40" disabled={!ready} onClick={draw}>Contact sheet</button>
-        <button type="button" className="border px-2 py-1 disabled:opacity-40" disabled={!ready} onClick={() => setReport(JSON.stringify(lab.current!.coverage(ids, [...SHOTS, ...STRESS]), null, 1))}>Coverage test</button>
+        <button type="button" className="border px-2 py-1 disabled:opacity-40" disabled={!ready} onClick={async () => setReport(JSON.stringify(await lab.current!.coverage(ids, [...SHOTS, ...STRESS]), null, 1))}>Coverage test</button>
         <button type="button" className="border px-2 py-1 disabled:opacity-40" disabled={!ready} onClick={() => setReport(JSON.stringify(ids.map((i) => ({ i, msPerFrame: lab.current!.speed(i) }))))}>Speed</button>
         <span>{ready ? "Ready" : "Loading 3D…"}</span>
       </div>

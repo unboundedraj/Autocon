@@ -232,6 +232,8 @@ export class ThreeLayer {
       if (this.mouthMat) s.mouthMesh.material = this.mouthMat;
       if (avatar) {
         s.avatar = avatar();
+        s.avatar.setDetail?.(this.detail);
+        s.avatar.settled?.catch((e) => console.error("Mystic Cam: character failed to load", e));
         s.headwear = s.avatar.root;
       } else if (mask && (hood || mask.extras)) {
         const g = new THREE.Group();
@@ -256,7 +258,7 @@ export class ThreeLayer {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
       if (!m || Array.isArray(m)) return;
       if ((m as THREE.Material) instanceof THREE.MeshBasicMaterial) {
-        if (m.map) this.noGlow.push(o); // painted blush
+        if (m.map || m.userData.lit) this.noGlow.push(o); // painted blush, or fur that does its own lighting
         else this.glows = true;
       } else if (m.emissive && m.emissive.getHex() && m.emissiveIntensity > 0.3) this.glows = true;
     };
@@ -311,6 +313,19 @@ export class ThreeLayer {
     root.position.y = top * (1 - s);
   }
 
+  /** Effect level for characters that can be drawn more simply. */
+  setDetail(level: 0 | 1 | 2) {
+    if (level === this.detail) return;
+    this.detail = level;
+    for (const s of this.slots) s.avatar?.setDetail?.(level);
+  }
+  private detail: 0 | 1 | 2 = 2;
+
+  /** Resolves when the selected character's model is in. */
+  get avatarReady(): Promise<unknown> {
+    return Promise.all(this.slots.map((s) => s.avatar?.settled));
+  }
+
   /** Renders into `this.canvas` at the output size. Returns false when nothing was drawn. */
   render(video: CameraFrame, faces: Face[], vp: Viewport, t: number, glow = true): boolean {
     const vw = video.width, vh = video.height;
@@ -347,7 +362,7 @@ export class ThreeLayer {
         }
         s.anchor.matrixWorldNeedsUpdate = true;
       }
-      s.avatar?.update(f.expr, t);
+      s.avatar?.update(f.expr, t, { head: s.anchor.matrix, shapes: f.shapes, light: this.key.position, lightColor: this.key.color, keyPower: this.key.intensity, ambient: this.scene.environmentIntensity });
       if (s.avatar && f.matrix) this.coverChin(s.avatar.root, s.anchor.matrix, f, vw, vh);
 
       if (s.maskMesh.visible) {
@@ -409,6 +424,8 @@ export class ThreeLayer {
       }
     });
 
+    // A model that is still loading can't hide anyone: leave the picture to the privacy shield.
+    if (this.slots.some((s) => s.avatar?.ready === false)) return false;
     const r = this.renderer;
     r.setRenderTarget(null);
     r.clear(true, true, true);

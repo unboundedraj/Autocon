@@ -117,6 +117,8 @@ export type Face = {
   pucker: number; // 0..1
   /** Expression for animated avatars, in the canonical face frame (+x = the subject's left). */
   expr: Expression;
+  /** Every blendshape score, under its ARKit name. */
+  shapes: ReadonlyMap<string, number>;
 };
 
 export type Expression = {
@@ -189,6 +191,7 @@ export function toFace(
   const lipGap = dist(p(13), p(14)) / Math.max(height, 1);
 
   return {
+    shapes: blend ?? new Map(),
     slot,
     norm: landmarks,
     matrix: matrix ? columnMajor(matrix) : null,

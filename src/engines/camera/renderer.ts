@@ -249,6 +249,7 @@ export class MysticCamRenderer {
   async whenSettled(): Promise<void> {
     await this.layerPromise;
     await this.layer?.settled;
+    await this.layer?.avatarReady;
   }
 
   private refreshPerson(video: CameraFrame) {
@@ -381,6 +382,7 @@ export class MysticCamRenderer {
     if (lens.fx) {
       if (this.status.effects3d !== "error") this.ensureLayer();
       if (this.layer) {
+        this.layer.setDetail(level);
         this.layer.setEffect(lens.fx, this.sel.hood && !lens.helmet, this.sel.custom);
         if (faces.length && this.layer.render(video, faces, vp, t, level > 0 && !this.plainCutOut)) {
           g.upload(this.overlayTex, this.layer.canvas);

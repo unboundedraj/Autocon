@@ -9,7 +9,7 @@ export const LAB_FOV = 63;
 
 /** Degrees and cm. yaw > 0 turns toward the right of the picture, pitch > 0 looks up. */
 export type Pose = { yaw: number; pitch: number; roll: number; x: number; y: number; z: number };
-export type Mood = { smile: number; jaw: number; blink: number };
+export type Mood = { smile: number; jaw: number; blink: number; /** Further blendshapes, by ARKit name. */ extra?: Record<string, number> };
 export const REST: Pose = { yaw: 0, pitch: 0, roll: 0, x: 0, y: 0, z: -48 };
 export const CALM: Mood = { smile: 0, jaw: 0, blink: 0 };
 
@@ -111,6 +111,7 @@ export function rawFace(pose: Pose, mood: Mood, vw: number, vh: number, noise?: 
   const blend = new Map<string, number>([
     ["eyeBlinkLeft", mood.blink], ["eyeBlinkRight", mood.blink], ["jawOpen", mood.jaw * 0.75],
     ["mouthSmileLeft", mood.smile], ["mouthSmileRight", mood.smile], ["cheekSquintLeft", mood.smile * 0.6], ["cheekSquintRight", mood.smile * 0.6],
+    ...Object.entries(mood.extra ?? {}),
   ]);
   return { norm, matrix: Array.from(poseMatrix(p)), blend };
 }

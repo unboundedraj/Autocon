@@ -9,7 +9,7 @@ import { StandIn, type Marker, type Room } from "./standIn";
 
 const VW = 1280, VH = 960; // synthetic camera
 const OW = 720, OH = 960; // output picture
-const CELL = { x: 115, y: 190, w: 490, h: 560 }; // the head, cropped from the output
+const HEAD = { x: 115, y: 190, w: 490, h: 560 }; // the head, cropped from the output
 
 export type Shot = { label: string; pose?: Partial<Pose>; mood?: Partial<Mood>; room?: Room; hood?: boolean };
 export const SHOTS: Shot[] = [
@@ -98,17 +98,37 @@ export class Lab {
     this.cam.render(this.video, this.now);
   }
 
+  /** Select a mask and wait until anything it downloads has arrived. */
+  async load(id: string, hood = false) {
+    this.select({ lens: id, hood });
+    this.frame({}, 33);
+    await this.cam.whenSettled();
+  }
+
+  /**
+   * Try any GLB with ARKit-named shapes, e.g. a Blender export, in place of the fox:
+   * `await __lab.lab.model("/some.glb")`, then take sheets and coverage of "fox" as usual.
+   */
+  async model(url: string) {
+    const [{ glbAvatar }, { AVATARS }] = await Promise.all([import("../three/glb"), import("../three/avatars")]);
+    AVATARS.fox = () => glbAvatar(url);
+    this.select({ lens: "none" });
+    this.frame({});
+    await this.load("fox");
+  }
+
   /** A settled still: exposure and light direction have finished easing. */
   still(lens: string, shot: Shot) {
     this.select({ lens, hood: !!shot.hood });
     const room = shot.room ?? "bright";
-    const settle = room !== this.room ? 9 : 1;
+    const settle = room !== this.room ? 9 : 3;
     this.room = room;
     for (let k = 0; k < settle; k++) this.frame(shot, 2000);
   }
 
   /** Contact sheet: one row per mask, one column per shot. */
-  async sheet(ids: string[], shots: Shot[], scale = 0.5): Promise<HTMLCanvasElement> {
+  async sheet(ids: string[], shots: Shot[], scale = 0.5, CELL = HEAD): Promise<HTMLCanvasElement> {
+    for (const id of ids) await this.load(id);
     const w = Math.round(CELL.w * scale), h = Math.round(CELL.h * scale), head = 18;
     const c = document.createElement("canvas");
     c.width = w * shots.length;
@@ -152,11 +172,12 @@ export class Lab {
   }
 
   /** Uncovered face pixels for every mask in every still. Anything but 0 is a privacy bug. */
-  coverage(ids: string[], shots: Shot[] = SHOTS) {
+  async coverage(ids: string[], shots: Shot[] = SHOTS) {
     const bad: { id: string; shot: string; px: number }[] = [];
     this.select({ lens: "none" });
     const control = this.exposed({});
     for (const id of ids) for (const s of shots) {
+      if (s === shots[0] || !!s.hood !== !!shots[shots.indexOf(s) - 1]?.hood) await this.load(id, !!s.hood);
       this.select({ lens: id, hood: !!s.hood });
       // Let animated characters finish moving, so the only change between test frames is the marker.
       for (let k = 0; k < 10; k++) this.redraw(s);

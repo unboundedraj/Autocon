@@ -6,8 +6,10 @@ import Link from "next/link";
 import {
   ArrowLeft,
   Camera,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Download,
   Flashlight,
   Gauge,
@@ -122,6 +124,7 @@ export default function MysticCam() {
   const [timer, setTimer] = useState<0 | 3 | 10>(0);
   const [countdown, setCountdown] = useState(0);
   const [grid, setGrid] = useState(false);
+  const [dock, setDock] = useState(true); // the controls along the bottom
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [flash, setFlash] = useState(false);
@@ -640,6 +643,7 @@ export default function MysticCam() {
         const i = TAB_ORDER.indexOf(tab);
         setTab(TAB_ORDER[(i + (e.key === "ArrowDown" ? 1 : -1) + TAB_ORDER.length) % TAB_ORDER.length]);
       } else if (["1", "2", "3"].includes(e.key)) setTab(TAB_ORDER[Number(e.key) - 1]);
+      else if ((e.key === "h" || e.key === "H") && !e.ctrlKey && !e.metaKey && !e.altKey) setDock((d) => !d);
       else if ((e.key === "r" || e.key === "R") && !e.ctrlKey && !e.metaKey && !e.altKey) resetAll();
       else if ((e.key === " " || e.key === "Enter") && el === document.body) { e.preventDefault(); onShutterClick(); }
     };
@@ -849,7 +853,7 @@ export default function MysticCam() {
 
         {/* selection toast */}
         {guide && cam === "live" && (
-          <div className="absolute bottom-[230px] right-3 w-[min(22rem,calc(100%-1.5rem))] animate-pop-in rounded-xl border-2 border-ink bg-surface/95 p-3 text-ink shadow-pop-sm">
+          <div className={`absolute ${dock ? "bottom-[230px]" : "bottom-16"} right-3 w-[min(22rem,calc(100%-1.5rem))] animate-pop-in rounded-xl border-2 border-ink bg-surface/95 p-3 text-ink shadow-pop-sm`}>
             <div className="flex items-center justify-between">
               <p className="font-display text-t20 uppercase tracking-wide">Try a gesture</p>
               <button type="button" onClick={() => setGuide(false)} aria-label="Close gesture guide" className="grid size-7 place-items-center rounded-full hover:bg-ink/10">
@@ -878,7 +882,7 @@ export default function MysticCam() {
           <p
             key={fxLabel.n}
             aria-live="polite"
-            className="pointer-events-none absolute bottom-[205px] left-3 animate-pop-in font-display text-[clamp(22px,5vw,32px)] uppercase leading-none text-surface [text-shadow:2px_2px_0_#111827]"
+            className={`pointer-events-none absolute ${dock ? "bottom-[205px]" : "bottom-6"} left-3 animate-pop-in font-display text-[clamp(22px,5vw,32px)] uppercase leading-none text-surface [text-shadow:2px_2px_0_#111827]`}
           >
             {fxLabel.text}
           </p>
@@ -974,7 +978,19 @@ export default function MysticCam() {
       </div>
 
       {/* ------------------------------------------------ controls */}
-      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-3 pb-[max(8px,env(safe-area-inset-bottom))] pt-6">
+      <div className={`absolute inset-x-0 bottom-0 px-3 pb-[max(8px,env(safe-area-inset-bottom))] ${dock ? "bg-gradient-to-t from-black/85 via-black/50 to-transparent" : "pointer-events-none"}`}>
+        <button
+          type="button"
+          onClick={() => setDock((d) => !d)}
+          aria-expanded={dock}
+          aria-controls="camera-dock"
+          aria-label={dock ? "Hide bottom controls (H)" : "Show bottom controls (H)"}
+          title={dock ? "Hide controls (H)" : "Show controls (H)"}
+          className="pointer-events-auto mx-auto mb-1 grid h-6 w-14 place-items-center rounded-full border border-surface/50 bg-black/55 text-surface hover:bg-black/75"
+        >
+          {dock ? <ChevronDown className="size-4" strokeWidth={2.5} /> : <ChevronUp className="size-4" strokeWidth={2.5} />}
+        </button>
+        <div id="camera-dock" hidden={!dock}>
         <div role="tablist" aria-label="Effect type" className="mx-auto flex max-w-md justify-center gap-1.5">
           {tabs.map((t) => (
             <button
@@ -1135,6 +1151,7 @@ export default function MysticCam() {
               </div>
             )}
           </div>
+        </div>
         </div>
       </div>
 

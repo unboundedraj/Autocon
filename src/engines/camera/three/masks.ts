@@ -680,86 +680,6 @@ const neon: MaskDef = {
 
 // ------------------------------------------------------------------ creatures
 
-/** Fur: many short strokes following a direction field, into colour and bump maps. */
-function fur(x: CanvasRenderingContext2D, bx: CanvasRenderingContext2D, colors: string[], seed: number) {
-  const cx = S / 2, cy = S * 0.45;
-  for (let k = 0; k < 9000; k++) {
-    const px = seeded(seed + k) * S, py = seeded(seed + k * 3 + 1) * S;
-    // Fur grows outward from the nose.
-    const ang = Math.atan2(py - cy, px - cx) + (seeded(k + seed * 2) - 0.5) * 0.6;
-    const len = 8 + seeded(k + 7) * 14;
-    const col = colors[Math.floor(seeded(k + 11) * colors.length)];
-    x.strokeStyle = col;
-    x.lineWidth = 1.5;
-    x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(ang) * len, py + Math.sin(ang) * len); x.stroke();
-    const v = seeded(k + 13) < 0.5 ? 200 : 60;
-    bx.strokeStyle = `rgba(${v},${v},${v},0.35)`;
-    bx.lineWidth = 1.5;
-    bx.beginPath(); bx.moveTo(px, py); bx.lineTo(px + Math.cos(ang) * len, py + Math.sin(ang) * len); bx.stroke();
-  }
-}
-
-const fox: MaskDef = {
-  hood: "same",
-  hoodColor: "#c8581d",
-  mouth: { kind: "tongue", tongue: "#e86a86" },
-  material: () => {
-    const [c, x] = canvas("#c8581d");
-    const [b, bx] = sculptCanvas(0.9);
-    fur(x, bx, ["#b54d17", "#d9692a", "#e07b38", "#a3430f"], 1);
-    // White muzzle and cheeks
-    soft(x, 26, () => {
-      x.fillStyle = "#f5efe6";
-      x.beginPath();
-      const pts = [234, 93, 132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288, 361, 323, 454, 352, 266, 425, 2, 205, 36, 123].map(uv);
-      pts.forEach((p, k) => (k ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])));
-      x.closePath();
-      x.fill();
-    });
-    fur(x, bx, ["rgba(245,239,230,0.6)", "rgba(230,222,210,0.6)"], 5000);
-    // Dark eye markings sweeping outward
-    soft(x, 8, () => {
-      x.fillStyle = "#2b1a12";
-      for (const [e, dir] of [[EYE_A, -1], [EYE_B, 1]] as const) {
-        const c0 = centroid(e);
-        x.beginPath();
-        trace(x, e, 1.35);
-        x.fill();
-        x.beginPath();
-        x.moveTo(c0[0], c0[1] - 12);
-        x.quadraticCurveTo(c0[0] + dir * 60, c0[1] - 30, c0[0] + dir * 95, c0[1] - 40);
-        x.quadraticCurveTo(c0[0] + dir * 60, c0[1] + 6, c0[0], c0[1] + 12);
-        x.fill();
-      }
-    });
-    // Amber eyes with slit pupils painted on the closed lids
-    for (const e of [EYE_A, EYE_B]) {
-      const c0 = centroid(e);
-      x.fillStyle = "#f59e0b";
-      x.beginPath(); x.ellipse(c0[0], c0[1], 26, 13, 0, 0, Math.PI * 2); x.fill();
-      x.fillStyle = "#111";
-      x.beginPath(); x.ellipse(c0[0], c0[1], 4, 12, 0, 0, Math.PI * 2); x.fill();
-      x.fillStyle = "rgba(255,255,255,0.8)";
-      x.beginPath(); x.arc(c0[0] - 8, c0[1] - 5, 3.5, 0, Math.PI * 2); x.fill();
-    }
-    // Big black nose
-    const n = uv(4);
-    x.fillStyle = "#121212";
-    x.beginPath(); x.ellipse(n[0], n[1] + 6, 46, 30, 0, 0, Math.PI * 2); x.fill();
-    x.fillStyle = "rgba(255,255,255,0.25)";
-    x.beginPath(); x.ellipse(n[0] - 10, n[1] - 6, 14, 7, -0.3, 0, Math.PI * 2); x.fill();
-    blot(bx, n[0], n[1] + 6, 50, "rgba(255,255,255,0.6)");
-    polyline(x, [2, 0], "#2b1a12", 5);
-    lipLine(x, "#2b1a12", 6);
-    // Whisker dots
-    x.fillStyle = "#3b2416";
-    for (const side of [-1, 1]) for (let k = 0; k < 6; k++) {
-      x.beginPath(); x.arc(n[0] + side * (40 + (k % 3) * 16), n[1] + 44 + Math.floor(k / 3) * 14, 3, 0, Math.PI * 2); x.fill();
-    }
-    return new THREE.MeshPhysicalMaterial({ color: "#ffffff", map: tex(c, true), roughness: 0.85, sheen: 0.8, sheenRoughness: 0.6, sheenColor: new THREE.Color("#ffd2a8"), bumpMap: tex(b), bumpScale: 1.6 });
-  },
-};
-
 const skull: MaskDef = {
   hood: "fabric",
   mouth: { kind: "teeth", teeth: "#e9e0c9", inside: "#050505" },
@@ -1042,7 +962,7 @@ const totem: MaskDef = {
 export const MASKS: Record<string, MaskDef> = {
   chrome, gilded, porcelain, marble, carbon, lava, crystal, hologram, bronze, wood,
   obsidian, jade, rosegold, ice, neon,
-  fox, skull, alien,
+  skull, alien,
   volto, noh, kumadori, totem,
 };
 
