@@ -525,28 +525,6 @@ const bronze: MaskDef = {
   },
 };
 
-const wood: MaskDef = {
-  hood: "same",
-  hoodColor: "#6e4424",
-  mouth: TONGUE,
-  material: () => {
-    const [c, x] = canvas("#8a5a32");
-    const [b, bx] = sculptCanvas(1.3);
-    for (let yy = 0; yy < S; yy += 2) {
-      // Fine grain with slow waviness and a little noise.
-      const n = Math.sin(yy * 0.16 + Math.sin(yy * 0.013) * 6) * 0.35 + 0.5 + (seeded(yy) - 0.5) * 0.25;
-      x.fillStyle = `rgba(${70 + n * 60},${40 + n * 35},${20 + n * 15},0.9)`;
-      x.fillRect(0, yy, S, 2);
-      bx.fillStyle = `rgba(${100 + n * 80},${100 + n * 80},${100 + n * 80},0.35)`;
-      bx.fillRect(0, yy, S, 2);
-    }
-    cavity(x, "30,16,6", 1.1);
-    sockets(x, "rgba(40,22,10,0.9)", 1.6, 20);
-    lipLine(x, "#2a160a", 6);
-    return new THREE.MeshStandardMaterial({ color: "#ffffff", map: tex(c, true), roughness: 0.7, bumpMap: tex(b), bumpScale: 2 });
-  },
-};
-
 // ------------------------------------------------------------- material variants
 
 const obsidian: MaskDef = {
@@ -596,25 +574,6 @@ const jade: MaskDef = {
     cavity(x, "10,50,30", 1);
     const [b] = sculptCanvas(1.2);
     return new THREE.MeshPhysicalMaterial({ color: "#ffffff", map: tex(c, true), roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.12, sheen: 0.6, sheenColor: new THREE.Color("#b7f7d0"), bumpMap: tex(b), bumpScale: 1.4 });
-  },
-};
-
-const rosegold: MaskDef = {
-  metal: true,
-  hood: "velvet",
-  mouth: TONGUE,
-  material: () => {
-    const [c, x] = canvas("#ffffff");
-    cavity(x, "120,60,60", 0.8);
-    lipLine(x, "#b9787a", 5);
-    const [b, bx] = sculptCanvas(1.1);
-    // Fine brushed-metal streaks
-    for (let yy = 0; yy < S; yy += 1) {
-      const v = 128 + (seeded(yy * 7) - 0.5) * 50;
-      bx.fillStyle = `rgba(${v},${v},${v},0.25)`;
-      bx.fillRect(0, yy, S, 1);
-    }
-    return new THREE.MeshStandardMaterial({ color: "#f0b8a8", metalness: 1, roughness: 0.2, map: tex(c, true), bumpMap: tex(b), bumpScale: 1.8, envMapIntensity: 1.5 });
   },
 };
 
@@ -960,8 +919,8 @@ const totem: MaskDef = {
 };
 
 export const MASKS: Record<string, MaskDef> = {
-  chrome, gilded, porcelain, marble, carbon, lava, crystal, hologram, bronze, wood,
-  obsidian, jade, rosegold, ice, neon,
+  chrome, gilded, porcelain, marble, carbon, lava, crystal, hologram, bronze,
+  obsidian, jade, ice, neon,
   skull, alien,
   volto, noh, kumadori, totem,
 };

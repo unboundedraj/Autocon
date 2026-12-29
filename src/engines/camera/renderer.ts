@@ -1,3 +1,6 @@
+// Tracking runs in background workers. A captured frame is frozen and only drawn once its own
+// tracking results are back, so the mask always matches the picture it is drawn on.
+//
 // Per-frame pipeline:
 //   camera → [crop · mirror · face warps] → [beauty] → [background] → [gesture fx behind you]
 //          → [3D lens + face paint] → [gesture fx in front] → [filter] → GL canvas
@@ -8,7 +11,9 @@ import { BACKGROUND_FS, BEHIND_FS, BLUR_FS, COPY_FS, MAX_WARPS, MOSAIC_FS, OVERL
 import { buildFilterShader, FILTERS_BY_ID } from "./filters";
 import { DEFAULT_CUSTOM, LENSES_BY_ID, type CustomSpec } from "./lenses";
 import { BACKGROUNDS_BY_ID } from "./backgrounds";
-import { FaceTracker, HandTracker, Segmenter, type CameraFrame, type Face, type Hand, type Viewport } from "./vision";
+import { placeFaces, placeHands, type CameraFrame, type Face, type FaceReading, type HandReading, type PersonMask, type Viewport } from "./vision";
+import { Lane } from "./tracking";
+import type { TrackerKind } from "./tracking.worker";
 import { GestureFx } from "./effects";
 import { MaskCompositor, type QualityLevel } from "./composite";
 import type { ThreeLayer } from "./three/layer";
@@ -39,8 +44,19 @@ export type Selection = {
   /** How richly the mask is blended into the picture. "auto" steps down when frames take too long. */
   quality: Quality;
 };
+/**
+ * Where each model runs best together (measured with gestures on: 30 fps, against 19 with all on the
+ * GPU). The face model is light, and off the GPU it no longer queues behind the drawing. If one won't
+ * start there, the other is used.
+ */
+const PREFER: Record<TrackerKind, "GPU" | "CPU"> = { face: "CPU", hands: "GPU", person: "GPU" };
+/** With no new camera frame, still redraw this often (ms) so effects keep moving. */
+const IDLE_REDRAW = 40;
 export const QUALITIES = ["auto", "high", "low"] as const;
 export type Quality = (typeof QUALITIES)[number];
+
+/** A frozen camera frame together with what was found in it. */
+type Shot = { frame: CameraFrame; ctx: CanvasRenderingContext2D; faces: FaceReading[] | null; person: PersonMask | null };
 
 export class MysticCamRenderer {
   readonly output: HTMLCanvasElement;
@@ -66,14 +82,24 @@ export class MysticCamRenderer {
   private maskCanvas = document.createElement("canvas");
   private maskCtx = this.maskCanvas.getContext("2d")!;
 
-  private tracker: FaceTracker | null = null;
-  private trackerPromise: Promise<void> | null = null;
-  private segmenter: Segmenter | null = null;
-  private segPromise: Promise<void> | null = null;
+  private lanes: { face?: Lane<FaceReading[]>; hands?: Lane<HandReading[]>; person?: Lane<PersonMask> } = {};
+  private opening = new Set<TrackerKind>();
   private hasMask = false;
+  /** Latest results that needn't match the picture exactly: gestures, and the person mask for soft shadows. */
+  private handsSeen: HandReading[] = [];
+  private looseMask: PersonMask | null = null;
 
-  private hands: HandTracker | null = null;
-  private handsPromise: Promise<void> | null = null;
+  private pool: Shot[] = [];
+  /** On screen, tracked and waiting to be shown, and still being tracked. */
+  private shown: Shot | null = null;
+  private ready: Shot | null = null;
+  private pending: Shot | null = null;
+  private capturedTime = -1;
+  /** Camera frames counted by the browser, and when the last one came. */
+  private seen = { video: null as HTMLVideoElement | null, frames: 0, at: 0 };
+  private lastDraw = 0;
+  private source: HTMLVideoElement | null = null;
+  private closed = false;
   readonly fx = new GestureFx();
 
   private layer: ThreeLayer | null = null;
@@ -85,8 +111,6 @@ export class MysticCamRenderer {
   private autoLevel: QualityLevel = 2;
   private pace = { last: 0, ms: 0, age: 0, before: 0, settled: false };
   private count = 0;
-  private frame: CameraFrame = { image: document.createElement("canvas"), width: 0, height: 0, time: -1 };
-  private frameCtx = this.frame.image.getContext("2d", { alpha: false })!;
 
   mirror = true;
   sel: Selection = { lens: "none", filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: false, gestures: true, custom: DEFAULT_CUSTOM, quality: "auto" };
@@ -152,46 +176,27 @@ export class MysticCamRenderer {
     }
   }
 
-  private ensureTracker() {
-    if (this.trackerPromise) return;
-    this.setStatus({ face: "loading" });
-    this.trackerPromise = FaceTracker.create(2)
-      .then((t) => {
-        this.tracker = t;
-        this.setStatus({ face: "ready" });
+  /** Start a tracker in the background. */
+  private ensure(kind: TrackerKind) {
+    const key = kind === "person" ? "segmentation" : kind;
+    if (this.lanes[kind] || this.opening.has(kind) || this.status[key] === "error") return;
+    this.opening.add(kind);
+    this.setStatus({ [key]: "loading" });
+    const what = { face: "Face tracking", hands: "Hand gestures", person: "Background effects" }[kind];
+    const fail = (message: string) => {
+      this.lanes[kind]?.close();
+      delete this.lanes[kind];
+      this.setStatus({ [key]: "error", error: `${what} stopped working: ${message}` });
+    };
+    Lane.open(kind, PREFER[kind])
+      .then((lane) => {
+        if (this.closed) return lane.close();
+        lane.onBroken = fail;
+        (this.lanes as Record<TrackerKind, Lane<unknown>>)[kind] = lane;
+        this.setStatus({ [key]: "ready" });
       })
-      .catch((e: Error) => {
-        this.trackerPromise = null;
-        this.setStatus({ face: "error", error: `Face tracking failed to load: ${e.message}` });
-      });
-  }
-
-  private ensureSegmenter() {
-    if (this.segPromise) return;
-    this.setStatus({ segmentation: "loading" });
-    this.segPromise = Segmenter.create()
-      .then((s) => {
-        this.segmenter = s;
-        this.setStatus({ segmentation: "ready" });
-      })
-      .catch((e: Error) => {
-        this.segPromise = null;
-        this.setStatus({ segmentation: "error", error: `Background effects failed to load: ${e.message}` });
-      });
-  }
-
-  private ensureHands() {
-    if (this.handsPromise) return;
-    this.setStatus({ hands: "loading" });
-    this.handsPromise = HandTracker.create()
-      .then((h) => {
-        this.hands = h;
-        this.setStatus({ hands: "ready" });
-      })
-      .catch((e: Error) => {
-        this.handsPromise = null;
-        this.setStatus({ hands: "error", error: `Hand gestures failed to load: ${e.message}` });
-      });
+      .catch((e: Error) => fail(e.message))
+      .finally(() => this.opening.delete(kind));
   }
 
   private ensureLayer() {
@@ -252,17 +257,6 @@ export class MysticCamRenderer {
     await this.layer?.avatarReady;
   }
 
-  private refreshPerson(video: CameraFrame) {
-    if (this.personSource) {
-      const p = this.personSource();
-      this.g.uploadMask(this.segTex, p.mask, p.w, p.h);
-      this.hasMask = true;
-    } else if (this.segmenter?.update(video) && this.segmenter.mask) {
-      this.g.uploadMask(this.segTex, this.segmenter.mask, this.segmenter.maskW, this.segmenter.maskH);
-      this.hasMask = true;
-    }
-  }
-
   private viewport(video: CameraFrame): Viewport {
     const W = this.output.width, H = this.output.height;
     const va = video.width / video.height;
@@ -273,25 +267,109 @@ export class MysticCamRenderer {
     return { w: W, h: H, crop, mirror: this.mirror };
   }
 
-  /** Freeze the current camera frame; see CameraFrame. */
-  private freeze(video: HTMLVideoElement): CameraFrame {
-    const f = this.frame, w = video.videoWidth, h = video.videoHeight;
-    if (f.width === w && f.height === h && f.time === video.currentTime) return f;
+  /** Freeze the current camera frame into a spare buffer; see CameraFrame. */
+  private freeze(video: HTMLVideoElement): Shot {
+    let s = this.pool.find((x) => x !== this.shown && x !== this.ready && x !== this.pending);
+    if (!s) {
+      const image = document.createElement("canvas");
+      s = { frame: { image, width: 0, height: 0, time: -1 }, ctx: image.getContext("2d", { alpha: false })!, faces: null, person: null };
+      this.pool.push(s);
+    }
+    const f = s.frame, w = video.videoWidth, h = video.videoHeight;
     if (f.width !== w || f.height !== h) {
       f.image.width = f.width = w;
       f.image.height = f.height = h;
     }
-    f.time = video.currentTime;
-    this.frameCtx.drawImage(video, 0, 0, w, h);
-    return f;
+    f.time = this.capturedTime = this.frameKey(video);
+    s.ctx.drawImage(video, 0, 0, w, h);
+    s.faces = s.person = null;
+    return s;
+  }
+
+  private get needs() {
+    const lens = LENSES_BY_ID.get(this.sel.lens), bg = BACKGROUNDS_BY_ID.get(this.sel.background);
+    return { face: !!lens?.needsFace || this.sel.gestures, person: !!bg && bg.mode !== 0 && !(bg.mode === 4 && !this.hasBgImage) };
+  }
+
+  /**
+   * Changes once per camera frame. A live camera's currentTime runs like a clock, so the browser's
+   * own frame callback is used; it can pause in hidden tabs, where time in 1/30 s steps stands in.
+   */
+  private frameKey(v: HTMLVideoElement): number {
+    const seen = this.seen;
+    if (seen.video !== v && "requestVideoFrameCallback" in v) {
+      seen.video = v;
+      const count = () => {
+        if (this.closed || seen.video !== v) return;
+        seen.frames++;
+        seen.at = performance.now();
+        v.requestVideoFrameCallback(count);
+      };
+      v.requestVideoFrameCallback(count);
+    }
+    return seen.video === v && performance.now() - seen.at < 200 ? seen.frames + 0.5 : Math.floor(v.currentTime * 30);
+  }
+
+  /** Take the next camera frame and start tracking it, unless one is already under way. */
+  private capture() {
+    const v = this.source;
+    if (this.closed || this.pending || !v || v.readyState < 2 || !v.videoWidth || this.frameKey(v) === this.capturedTime) return;
+    const need = this.needs, { face, hands, person } = this.lanes;
+    const s = (this.pending = this.freeze(v));
+    // These must belong to exactly this frame.
+    const exact = [
+      need.face && face ? face.run(s.frame).then((r) => { s.faces = r; }) : null,
+      need.person && person ? person.run(s.frame).then((r) => { s.person = r; }) : null,
+    ];
+    // These may arrive whenever they are done, but they read this buffer, so it can't be reused before.
+    const loose: Promise<unknown>[] = [];
+    if (this.sel.gestures && hands && !hands.busy) loose.push(hands.run(s.frame).then((r) => { this.handsSeen = r ?? []; }));
+    if (!need.person && person && !person.busy && this.wantsLooseMask()) loose.push(person.run(s.frame).then((r) => { this.looseMask = r ?? this.looseMask; }));
+    loose.forEach((p) => p.catch(() => {}));
+    void Promise.all(exact).then(() => {
+      if (this.closed) return;
+      this.pending = null;
+      this.ready = s; // an older one that was never shown is simply dropped
+      // Keep background trackers busy without waiting for the next repaint. (Main-thread tracking
+      // must wait, or it would never let the page breathe.)
+      if (exact.some(Boolean) && face?.background !== false && person?.background !== false) this.capture();
+    });
+  }
+
+  private wantsLooseMask() {
+    if (this.fx.needsMask) return true;
+    // The shadow is soft, so an occasional update is enough.
+    return !!LENSES_BY_ID.get(this.sel.lens)?.fx && this.level === 2 && (!this.hasMask || this.count % 12 === 0);
   }
 
   render(source: HTMLVideoElement, now: number) {
     if (source.readyState < 2 || !source.videoWidth) return;
-    const video = this.freeze(source);
+    this.source = source;
+    const need = this.needs;
+    if (this.faceSource) {
+      this.shown = this.freeze(source); // the lab brings its own tracking, in step
+    } else {
+      if (need.face) this.ensure("face");
+      if (need.person || this.fx.needsMask) this.ensure("person");
+      if (this.sel.gestures) {
+        this.ensure("hands");
+        this.ensure("person"); // ahead of time, so the first effect already sits behind you
+      }
+      this.capture();
+      if (this.ready) {
+        this.shown = this.ready;
+        this.ready = null;
+        this.count++;
+        this.watchPace(now);
+      } else if (!this.shown || now - this.lastDraw < IDLE_REDRAW) return;
+    }
+    this.lastDraw = now;
+    this.draw(this.shown, now);
+  }
+
+  private draw(shot: Shot, now: number) {
+    const video = shot.frame;
     const t = now / 1000;
-    this.count++;
-    this.watchPace(now);
     const level = this.level;
 
     const W = this.output.width, H = this.output.height;
@@ -300,24 +378,10 @@ export class MysticCamRenderer {
     const bg = BACKGROUNDS_BY_ID.get(this.sel.background) ?? BACKGROUNDS_BY_ID.get("none")!;
     const filter = FILTERS_BY_ID.get(this.sel.filter) ?? FILTERS_BY_ID.get("none")!;
 
-    // ---- face tracking
-    let faces: Face[] = [];
-    // Gesture effects aim at your eyes and head, so they need face tracking too.
-    if (lens.needsFace || this.sel.gestures) {
-      if (this.faceSource) faces = this.faceSource(vp);
-      else if (this.status.face !== "error") this.ensureTracker();
-      if (this.tracker) faces = this.tracker.detect(video, vp);
-    }
+    // ---- tracking results of this very frame. None means nobody is covered, and the shield goes up.
+    const faces: Face[] = this.faceSource ? this.faceSource(vp) : placeFaces(shot.faces ?? [], vp);
     this.setStatus({ faces: faces.length });
-
-    // ---- hand gestures → effect layers
-    let hands: Hand[] = [];
-    if (this.sel.gestures) {
-      if (this.status.hands !== "error") this.ensureHands();
-      // Load the person mask ahead of time so the first effect already sits behind you.
-      if (this.status.segmentation !== "error") this.ensureSegmenter();
-      if (this.hands) hands = this.hands.detect(video, vp);
-    }
+    const hands = this.sel.gestures ? placeHands(this.handsSeen, vp) : [];
     const fxOn = this.sel.gestures || this.fx.busy ? this.fx.update(hands, faces, W, H, t) : { behind: false, front: false };
 
     const g = this.g;
@@ -335,13 +399,10 @@ export class MysticCamRenderer {
 
     // ---- person mask, shared by backgrounds and effects drawn behind you
     const bgOn = bg.mode !== 0 && !(bg.mode === 4 && !this.hasBgImage);
-    if (bgOn || this.fx.needsMask) {
-      if (this.status.segmentation !== "error") this.ensureSegmenter();
-      this.refreshPerson(video);
-    } else if (lens.fx && level === 2 && (this.personSource || this.segmenter)) {
-      // The shadow is soft, so an occasional update of the person mask is enough.
-      if (this.personSource || !this.hasMask || this.count % 12 === 0) this.refreshPerson(video);
-    } else this.hasMask = false;
+    const softShadow = !!lens.fx && level === 2;
+    const mask = this.personSource?.() ?? shot.person ?? (this.fx.needsMask || softShadow ? this.looseMask : null);
+    this.hasMask = !!mask;
+    if (mask) g.uploadMask(this.segTex, mask.mask, mask.w, mask.h);
 
     // ---- background
     if (bgOn) {
@@ -499,9 +560,8 @@ export class MysticCamRenderer {
   }
 
   dispose() {
-    this.tracker?.close();
-    this.segmenter?.close();
-    this.hands?.close();
+    this.closed = true;
+    for (const l of Object.values(this.lanes)) l?.close();
     this.layer?.dispose();
     this.g.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }

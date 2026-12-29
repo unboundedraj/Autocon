@@ -13,22 +13,27 @@ import {
   Download,
   Flashlight,
   Gauge,
+  type LucideIcon,
   FlashlightOff,
   Grid3x3,
   Hand,
   ImagePlus,
   Images,
   Loader2,
+  Palette,
   PictureInPicture2,
   RefreshCw,
   RotateCcw,
   Share2,
   ShieldCheck,
+  SlidersHorizontal,
   SwitchCamera,
   Timer,
   Trash2,
   Type,
+  VenetianMask,
   Video,
+  Wallpaper,
   X,
 } from "lucide-react";
 import { MysticCamRenderer, QUALITIES, type RendererStatus, type Selection } from "@/engines/camera/renderer";
@@ -124,6 +129,7 @@ export default function MysticCam() {
   const [timer, setTimer] = useState<0 | 3 | 10>(0);
   const [countdown, setCountdown] = useState(0);
   const [grid, setGrid] = useState(false);
+  const [options, setOptions] = useState(true);
   const [dock, setDock] = useState(true); // the controls along the bottom
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -249,7 +255,8 @@ export default function MysticCam() {
   }, []);
 
   // Render loop. While a picture-in-picture window is open the tab may be hidden, which pauses
-  // its requestAnimationFrame, so frames are then driven by the PiP window (or a timer).
+  // its requestAnimationFrame, so frames are then driven by the PiP window (or a timer). Opening or
+  // closing it restarts the loop, since a closed window never delivers the frame it was asked for.
   useEffect(() => {
     if (cam !== "live") return;
     let stopped = false;
@@ -258,7 +265,7 @@ export default function MysticCam() {
       const w = pipWinRef.current;
       if (w && !w.closed) {
         const id = w.requestAnimationFrame((now) => loop(now));
-        cancel = () => w.cancelAnimationFrame(id);
+        cancel = () => { if (!w.closed) w.cancelAnimationFrame(id); };
       } else if (document.hidden && pipStreamRef.current) {
         const id = window.setTimeout(() => loop(performance.now()), 33);
         cancel = () => window.clearTimeout(id);
@@ -284,7 +291,7 @@ export default function MysticCam() {
       stopped = true;
       cancel();
     };
-  }, [cam]);
+  }, [cam, pip]);
 
   // Push selection into the renderer
   useEffect(() => {
@@ -676,11 +683,15 @@ export default function MysticCam() {
     if (status.error) chips.push({ text: status.error, tone: "error", retry: true });
   }
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: "lenses", label: "Masks" },
-    { id: "filters", label: "Filters" },
-    { id: "backgrounds", label: "Backgrounds" },
+  const tabs: { id: Tab; label: string; icon: LucideIcon }[] = [
+    { id: "lenses", label: "Masks", icon: VenetianMask },
+    { id: "filters", label: "Filters", icon: Palette },
+    { id: "backgrounds", label: "Backgrounds", icon: Wallpaper },
   ];
+  const current = tabs.find((t) => t.id === tab)!;
+  const stepTab = (d: number) => setTab(TAB_ORDER[(TAB_ORDER.indexOf(tab) + d + TAB_ORDER.length) % TAB_ORDER.length]);
+  /** The chosen item has settings of its own, shown in a small strip above the bar. */
+  const hasOptions = tab === "backgrounds" || (tab === "lenses" && sel.lens === "custom") || (tab === "filters" && filter.adjustable && filter.id !== "none");
 
   const clipPct = Math.min(1, elapsed / MAX_CLIP_SECONDS);
 
@@ -853,21 +864,21 @@ export default function MysticCam() {
 
         {/* selection toast */}
         {guide && cam === "live" && (
-          <div className={`absolute ${dock ? "bottom-[230px]" : "bottom-16"} right-3 w-[min(22rem,calc(100%-1.5rem))] animate-pop-in rounded-xl border-2 border-ink bg-surface/95 p-3 text-ink shadow-pop-sm`}>
+          <div className={`absolute ${dock ? "bottom-14" : "bottom-10"} right-2 z-10 w-60 animate-pop-in rounded-lg border border-ink bg-surface/95 px-2 py-1.5 text-ink shadow-pop-sm`}>
             <div className="flex items-center justify-between">
-              <p className="font-display text-t20 uppercase tracking-wide">Try a gesture</p>
-              <button type="button" onClick={() => setGuide(false)} aria-label="Close gesture guide" className="grid size-7 place-items-center rounded-full hover:bg-ink/10">
-                <X className="size-4" />
+              <p className="text-[10px] font-bold uppercase tracking-wider">Try a gesture</p>
+              <button type="button" onClick={() => setGuide(false)} aria-label="Close gesture guide" className="grid size-5 place-items-center rounded-full hover:bg-ink/10">
+                <X className="size-3" />
               </button>
             </div>
-            <div className="no-scrollbar max-h-[42vh] overflow-y-auto">
+            <div className="no-scrollbar max-h-[38vh] overflow-y-auto">
               {([["One hand", GESTURE_GUIDE.filter((g) => g.hands !== 2)], ["Two hands", GESTURE_GUIDE.filter((g) => g.hands === 2)]] as const).map(([title, list]) => (
-                <section key={title} className="mt-1.5">
-                  <h3 className="text-[10px] font-bold uppercase tracking-wider text-muted">{title}</h3>
-                  <ul className="mt-0.5 grid grid-cols-2 gap-x-3 gap-y-1 text-[10.5px] leading-tight">
+                <section key={title} className="mt-0.5">
+                  <h3 className="text-[8px] font-bold uppercase tracking-wider text-muted">{title}</h3>
+                  <ul className="mt-0.5 grid grid-cols-2 gap-x-2 gap-y-0.5 text-[8px] leading-[1.2]">
                     {list.map((g) => (
-                      <li key={g.kind} className="flex items-center gap-1.5">
-                        <span aria-hidden className="shrink-0 text-base">{g.emoji}</span>
+                      <li key={g.kind} className="flex items-center gap-1">
+                        <span aria-hidden className="shrink-0 text-[11px]">{g.emoji}</span>
                         <span><span className="font-bold">{g.gesture}</span><br />{g.effect}</span>
                       </li>
                     ))}
@@ -882,7 +893,7 @@ export default function MysticCam() {
           <p
             key={fxLabel.n}
             aria-live="polite"
-            className={`pointer-events-none absolute ${dock ? "bottom-[205px]" : "bottom-6"} left-3 animate-pop-in font-display text-[clamp(22px,5vw,32px)] uppercase leading-none text-surface [text-shadow:2px_2px_0_#111827]`}
+            className={`pointer-events-none absolute ${dock ? "bottom-16" : "bottom-6"} left-3 animate-pop-in font-display text-[clamp(22px,5vw,32px)] uppercase leading-none text-surface [text-shadow:2px_2px_0_#111827]`}
           >
             {fxLabel.text}
           </p>
@@ -977,49 +988,25 @@ export default function MysticCam() {
         )}
       </div>
 
-      {/* ------------------------------------------------ controls */}
-      <div className={`absolute inset-x-0 bottom-0 px-3 pb-[max(8px,env(safe-area-inset-bottom))] ${dock ? "bg-gradient-to-t from-black/85 via-black/50 to-transparent" : "pointer-events-none"}`}>
+      {/* ------------------------------------------------ controls: one slim bar, like a taskbar */}
+      {!dock && (
         <button
           type="button"
-          onClick={() => setDock((d) => !d)}
-          aria-expanded={dock}
+          onClick={() => setDock(true)}
+          aria-expanded={false}
           aria-controls="camera-dock"
-          aria-label={dock ? "Hide bottom controls (H)" : "Show bottom controls (H)"}
-          title={dock ? "Hide controls (H)" : "Show controls (H)"}
-          className="pointer-events-auto mx-auto mb-1 grid h-6 w-14 place-items-center rounded-full border border-surface/50 bg-black/55 text-surface hover:bg-black/75"
+          aria-label="Show bottom controls (H)"
+          title="Show controls (H)"
+          className="absolute bottom-[max(6px,env(safe-area-inset-bottom))] right-2 z-10 grid h-6 w-10 place-items-center rounded-full border border-surface/50 bg-black/55 text-surface hover:bg-black/75"
         >
-          {dock ? <ChevronDown className="size-4" strokeWidth={2.5} /> : <ChevronUp className="size-4" strokeWidth={2.5} />}
+          <ChevronUp className="size-4" strokeWidth={2.5} />
         </button>
-        <div id="camera-dock" hidden={!dock}>
-        <div role="tablist" aria-label="Effect type" className="mx-auto flex max-w-md justify-center gap-1.5">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              role="tab"
-              type="button"
-              id={`tab-${t.id}`}
-              aria-selected={tab === t.id}
-              aria-controls="effect-panel"
-              onClick={() => setTab(t.id)}
-              className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider transition-colors ${
-                tab === t.id ? "border-surface bg-surface text-ink" : "border-surface/40 text-surface/80 hover:border-surface"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        <div id="effect-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
-          <Picker
-            items={ITEMS[tab]}
-            selected={sel[TAB_KEY[tab]]}
-            onSelect={(id) => choose(tab, id)}
-            onStep={(d) => cycle(tab, d)}
-            label={tabs.find((t) => t.id === tab)!.label}
-          />
-          {tab === "lenses" && sel.lens === "custom" && (
-            <div className="mx-auto flex max-w-md flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] font-semibold text-surface/80">
+      )}
+      <div id="camera-dock" hidden={!dock} className="absolute inset-x-0 bottom-0 z-10 border-t border-surface/15 bg-black/75 pb-[env(safe-area-inset-bottom)] text-surface backdrop-blur-md">
+        {hasOptions && options && (
+          <div className="absolute bottom-full left-1/2 mb-1.5 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-2xl border border-surface/20 bg-black/75 px-3 py-1.5 text-[10px] font-semibold text-surface/85 backdrop-blur-md">
+            {tab === "lenses" && (
+              <>
               <label className="flex items-center gap-1.5">
                 Mask
                 <input
@@ -1043,7 +1030,7 @@ export default function MysticCam() {
                 </select>
               </label>
               <label className="flex items-center gap-1.5">
-                Pattern colour
+                Colour
                 <input
                   type="color"
                   value={sel.custom.ink}
@@ -1053,40 +1040,38 @@ export default function MysticCam() {
                   className="size-6 cursor-pointer rounded border-2 border-surface bg-transparent p-0 disabled:opacity-40"
                 />
               </label>
-            </div>
-          )}
-          {tab === "filters" && filter.adjustable && filter.id !== "none" && (
-            <label className="mx-auto flex max-w-[220px] items-center gap-2 text-[10px] font-semibold text-surface/80">
-              Strength
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={Math.round(sel.intensity * 100)}
-                onChange={(e) => setSel((s) => ({ ...s, intensity: Number(e.target.value) / 100 }))}
-                className="flex-1 accent-warning"
-              />
-            </label>
-          )}
-          {tab === "backgrounds" && (
-            <div className="flex justify-center">
-              <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex items-center gap-1 text-[10px] font-semibold text-surface/80 underline-offset-4 hover:underline">
+              </>
+            )}
+            {tab === "filters" && (
+              <label className="flex items-center gap-2">
+                Strength
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(sel.intensity * 100)}
+                  onChange={(e) => setSel((s) => ({ ...s, intensity: Number(e.target.value) / 100 }))}
+                  className="w-36 accent-warning"
+                />
+              </label>
+            )}
+            {tab === "backgrounds" && (
+              <button type="button" onClick={() => fileRef.current?.click()} className="inline-flex items-center gap-1 underline-offset-4 hover:underline">
                 <ImagePlus aria-hidden className="size-3.5" /> {hasBgImage ? "Change your photo" : "Use your own photo"}
               </button>
-            </div>
-          )}
-        </div>
-
-        <div className="mx-auto mt-1.5 grid max-w-md grid-cols-3 items-center">
-          <div className="flex justify-start">
-            <button
-              type="button"
-              onClick={() => rollRef.current?.showModal()}
-              disabled={!captures.length}
-              aria-label={`Camera roll, ${captures.length} ${captures.length === 1 ? "capture" : "captures"}`}
-              className="relative size-10 overflow-hidden rounded-lg border-2 border-surface bg-surface/10 disabled:opacity-40"
-            >
-              {captures[0] ? (
+            )}
+          </div>
+        )}
+        <div className="flex h-12 items-center gap-1.5 px-2 sm:gap-2.5 sm:px-3">
+          <button
+            type="button"
+            onClick={() => rollRef.current?.showModal()}
+            disabled={!captures.length}
+            aria-label={`Camera roll, ${captures.length} ${captures.length === 1 ? "capture" : "captures"}`}
+            title="Camera roll"
+            className="relative grid size-8 shrink-0 overflow-hidden rounded-md border border-surface/60 bg-surface/10 disabled:opacity-40"
+          >
+            {captures[0] ? (
                 captures[0].kind === "photo" ? (
                   <img src={captures[0].url} alt="" className="size-full object-cover" />
                 ) : (
@@ -1095,24 +1080,60 @@ export default function MysticCam() {
               ) : (
                 <Images aria-hidden className="m-auto size-4" />
               )}
-            </button>
+          </button>
+
+          {/* Narrow screens: one button that steps through the three kinds. */}
+          <button type="button" onClick={() => stepTab(1)} aria-label={`Showing ${current.label}. Switch kind`} title={`${current.label}: tap to switch`} className="grid size-8 shrink-0 place-items-center rounded-md bg-surface/15 sm:hidden">
+            <current.icon aria-hidden className="size-4" />
+          </button>
+          <div role="tablist" aria-label="Effect type" className="hidden shrink-0 gap-0.5 sm:flex">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                role="tab"
+                type="button"
+                id={`tab-${t.id}`}
+                aria-selected={tab === t.id}
+                aria-controls="effect-panel"
+                title={t.label}
+                onClick={() => setTab(t.id)}
+                className={`flex h-8 items-center gap-1.5 rounded-md px-2 text-[11px] font-semibold transition-colors ${tab === t.id ? "bg-surface/20 text-surface" : "text-surface/70 hover:bg-surface/10"}`}
+              >
+                <t.icon aria-hidden className="size-4" />
+                <span className="hidden md:inline">{t.label}</span>
+              </button>
+            ))}
           </div>
 
-          <div className="flex justify-center">
-            <button
-              type="button"
-              onClick={onShutterClick}
-              onPointerDown={onShutterDown}
-              onPointerUp={onShutterUp}
-              onPointerLeave={onShutterUp}
-              onContextMenu={(e) => e.preventDefault()}
-              disabled={cam !== "live"}
-              aria-label={
-                mode === "video" ? (recording ? "Stop recording" : "Start recording") : "Take photo (hold to record video)"
-              }
-              className="relative grid size-16 place-items-center rounded-full disabled:opacity-50"
-            >
-              <svg aria-hidden viewBox="0 0 80 80" className="absolute inset-0 -rotate-90">
+          <div id="effect-panel" role="tabpanel" aria-label={current.label} className="min-w-0 flex-1">
+            <Picker
+              items={ITEMS[tab]}
+              selected={sel[TAB_KEY[tab]]}
+              onSelect={(id) => choose(tab, id)}
+              onStep={(d) => cycle(tab, d)}
+              label={current.label}
+            />
+          </div>
+
+          {hasOptions && (
+            <button type="button" onClick={() => setOptions((o) => !o)} aria-expanded={options} aria-label={`${current.label} options`} title="Options" className={`grid size-8 shrink-0 place-items-center rounded-md ${options ? "bg-surface/20" : "hover:bg-surface/10"}`}>
+              <SlidersHorizontal aria-hidden className="size-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onShutterClick}
+            onPointerDown={onShutterDown}
+            onPointerUp={onShutterUp}
+            onPointerLeave={onShutterUp}
+            onContextMenu={(e) => e.preventDefault()}
+            disabled={cam !== "live"}
+            aria-label={
+              mode === "video" ? (recording ? "Stop recording" : "Start recording") : "Take photo (hold to record video)"
+            }
+            className="relative grid size-10 shrink-0 touch-none place-items-center rounded-full disabled:opacity-50"
+          >
+            <svg aria-hidden viewBox="0 0 80 80" className="absolute inset-0 -rotate-90">
                 <circle cx="40" cy="40" r="36" fill="none" stroke="#fff" strokeWidth="6" />
                 {recording && (
                   <circle
@@ -1122,36 +1143,36 @@ export default function MysticCam() {
                   />
                 )}
               </svg>
-              <span
-                aria-hidden
-                className={`block transition-all ${
-                  recording ? "size-6 rounded-md bg-danger" : mode === "video" ? "size-11 rounded-full bg-danger" : "size-11 rounded-full bg-surface/90"
-                }`}
-              />
+            <span
+              aria-hidden
+              className={`block transition-all ${
+                recording ? "size-4 rounded bg-danger" : mode === "video" ? "size-7 rounded-full bg-danger" : "size-7 rounded-full bg-surface/90"
+              }`}
+            />
+          </button>
+          {videoSupported && (
+            <button
+              type="button"
+              disabled={recording}
+              onClick={() => setMode(mode === "photo" ? "video" : "photo")}
+              aria-label={mode === "photo" ? "Photo mode. Switch to video" : "Video mode. Switch to photo"}
+              title={mode === "photo" ? "Photo mode (tap for video)" : "Video mode (tap for photo)"}
+              className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-surface/10 disabled:opacity-40"
+            >
+              {mode === "photo" ? <Camera aria-hidden className="size-4" /> : <Video aria-hidden className="size-4" />}
             </button>
-          </div>
-
-          <div className="flex justify-end">
-            {videoSupported && (
-              <div role="radiogroup" aria-label="Capture mode" className="flex rounded-full border border-surface/40 p-0.5">
-                {(["photo", "video"] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    role="radio"
-                    aria-checked={mode === m}
-                    aria-label={m === "photo" ? "Photo mode" : "Video mode"}
-                    disabled={recording}
-                    onClick={() => setMode(m)}
-                    className={`grid size-8 place-items-center rounded-full ${mode === m ? "bg-surface text-ink" : "text-surface/80"}`}
-                  >
-                    {m === "photo" ? <Camera className="size-3.5" /> : <Video className="size-3.5" />}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setDock(false)}
+            aria-expanded
+            aria-controls="camera-dock"
+            aria-label="Hide bottom controls (H)"
+            title="Hide controls (H)"
+            className="grid h-8 w-6 shrink-0 place-items-center rounded-md text-surface/70 hover:bg-surface/10"
+          >
+            <ChevronDown aria-hidden className="size-4" strokeWidth={2.5} />
+          </button>
         </div>
       </div>
 
@@ -1299,14 +1320,14 @@ function Picker({
   const current = items[idx];
 
   return (
-    <div className="mx-auto mt-1 max-w-xs">
+    <div className="flex items-center justify-center gap-2">
       <div className="flex items-center justify-center gap-1">
         <button
           type="button"
           onClick={() => onStep(-1)}
           aria-label={`Previous ${label.toLowerCase()} (Left arrow)`}
           title="Previous (←)"
-          className="grid size-7 shrink-0 place-items-center rounded-full border border-surface/50 text-surface hover:border-surface hover:bg-surface/10"
+          className="grid h-8 w-6 shrink-0 place-items-center rounded-md text-surface/80 hover:bg-surface/10"
         >
           <ChevronLeft aria-hidden className="size-4" strokeWidth={2.5} />
         </button>
@@ -1314,9 +1335,9 @@ function Picker({
           {offsets.map((o) => {
             const it = items[(idx + o + n) % n];
             const active = o === 0;
-            const far = Math.abs(o) === 3;
+            const away = Math.abs(o);
             return (
-              <li key={`${o}-${it.id}`}>
+              <li key={`${o}-${it.id}`} className={away === 3 ? "hidden lg:block" : away === 2 ? "hidden md:block" : ""}>
                 <button
                   type="button"
                   aria-pressed={active}
@@ -1325,8 +1346,8 @@ function Picker({
                   onClick={() => (active ? undefined : onSelect(it.id))}
                   className={`grid place-items-center rounded-full border-2 transition-all ${
                     active
-                      ? "size-10 border-warning text-lg shadow-[0_0_0_2px_#111827,0_0_0_4px_#d97706]"
-                      : `size-7 border-surface/60 text-sm hover:border-surface ${far ? "opacity-50" : "opacity-85"}`
+                      ? "size-8 border-warning text-base"
+                      : `size-6 border-surface/50 text-xs hover:border-surface ${away > 1 ? "opacity-60" : "opacity-85"}`
                   }`}
                   style={it.visual.swatch ? { background: it.visual.swatch } : { background: "rgba(255,255,255,0.1)" }}
                 >
@@ -1341,13 +1362,13 @@ function Picker({
           onClick={() => onStep(1)}
           aria-label={`Next ${label.toLowerCase()} (Right arrow)`}
           title="Next (→)"
-          className="grid size-7 shrink-0 place-items-center rounded-full border border-surface/50 text-surface hover:border-surface hover:bg-surface/10"
+          className="grid h-8 w-6 shrink-0 place-items-center rounded-md text-surface/80 hover:bg-surface/10"
         >
           <ChevronRight aria-hidden className="size-4" strokeWidth={2.5} />
         </button>
       </div>
-      <p aria-live="polite" className="mt-0.5 text-center text-[10px] font-bold uppercase tracking-wider text-warning">
-        {current?.name} <span className="font-semibold normal-case tracking-normal text-surface/60">· {idx + 1}/{n}</span>
+      <p aria-live="polite" title={`${idx + 1} of ${n}`} className="w-24 truncate text-left text-[10px] font-bold leading-tight text-warning max-sm:sr-only">
+        {current?.name} <span className="font-semibold normal-case tracking-normal text-surface/60"><br />{idx + 1}/{n}</span>
       </p>
     </div>
   );

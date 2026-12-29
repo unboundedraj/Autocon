@@ -635,20 +635,6 @@ function starShape(r: number, inner = 0.45, points = 5) {
   s.closePath();
   return s;
 }
-function gearShape(r: number, teeth = 10) {
-  const s = new THREE.Shape();
-  for (let k = 0; k < teeth * 4; k++) {
-    const a = (k / (teeth * 4)) * Math.PI * 2;
-    const rr = k % 4 < 2 ? r : r * 0.78;
-    if (k) s.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-    else s.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-  }
-  s.closePath();
-  const hole = new THREE.Path();
-  hole.absarc(0, 0, r * 0.35, 0, Math.PI * 2, true);
-  s.holes.push(hole);
-  return s;
-}
 const emblem = (shape: THREE.Shape, depth: number, mat: THREE.Material) =>
   new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: depth * 0.4, bevelSize: depth * 0.4, bevelSegments: 3 }), mat);
 const shiny = (color: string, metal = 0) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, metalness: metal, clearcoat: 1, clearcoatRoughness: 0.15 });
@@ -793,62 +779,4 @@ const pip = () => character({
   },
 });
 
-/** Gizmo: a round mint robot-cat mascot with LED whiskers, an antenna and a gear badge. */
-function gizmo(): Avatar {
-  const root = new THREE.Group();
-  const h: Ellipsoid = { c: new THREE.Vector3(0, 1.8, -1.8), r: new THREE.Vector3(13.4, 13.6, 12.6) };
-  const bumps: Bump[] = [{ x: 0, y: -3.2, rx: 5.6, ry: 4.2, amt: 1.4 }];
-  const map = headTexture(h, "#34d399", (p) => {
-    p.blob(0, -2.2, 9.0, 7.8, "rgba(16,120,90,0.85)", 0.06); // rim (drawn first, the plate covers its middle)
-    p.blob(0, -2.2, 8.5, 7.3, "rgba(255,250,235,1)", 0.08); // cream face plate
-    paintAO(p, 4.4, 3.6, 3.0, "rgba(16,90,70,0.2)");
-  }, 0.02);
-  const shell = new THREE.MeshPhysicalMaterial({ map, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.1, sheen: 0.3, sheenColor: new THREE.Color("#d1fae5") });
-  root.add(headMesh(h, shell, bumps));
-  for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(3.6, 5.6, 4), shell);
-    ear.position.set(s * 7.8, 13.4, -2.4);
-    ear.rotation.set(0, Math.PI / 4, -s * 0.38);
-    ear.scale.z = 0.6;
-    const inner = new THREE.Mesh(new THREE.ConeGeometry(2.2, 3.6, 4), shiny("#fb7185"));
-    inner.position.set(0, -0.4, 0.9);
-    inner.scale.z = 0.4;
-    ear.add(inner);
-    root.add(ear);
-    // LED whiskers
-    for (let k = 0; k < 3; k++) {
-      const bar = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 3.6, 4, 8), new THREE.MeshBasicMaterial({ color: "#67e8f9" }));
-      const y = -2.4 - k * 1.1;
-      bar.position.set(s * 6.4, y, sculptZ(h, bumps, s * 6.4, y) + 0.15);
-      bar.rotation.z = Math.PI / 2 + s * (0.15 - k * 0.15);
-      root.add(bar);
-    }
-  }
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), shiny("#f97316"));
-  place(nose, h, bumps, 0, -0.6, -0.3);
-  nose.scale.set(1.0, 0.75, 0.7);
-  root.add(nose);
-  const gear = emblem(gearShape(1.7), 0.35, shiny("#fbbf24", 0.7));
-  place(gear, h, bumps, 0, 9.4, 0.1);
-  root.add(gear);
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 4.5, 12), shiny("#94a3b8", 0.9));
-  rod.position.set(0, h.c.y + h.r.y + 1.8, h.c.z);
-  const tip = emblem(starShape(1.3), 0.35, new THREE.MeshStandardMaterial({ color: "#fde047", emissive: "#facc15", emissiveIntensity: 1.2 }));
-  tip.position.set(0, h.c.y + h.r.y + 4.6, h.c.z - 0.2);
-  root.add(rod, tip);
-  addBlush(root, h, bumps, 7.6, -1.6, 1.9);
-  const rig = faceRig(root, h, bumps, {
-    eyeX: 4.4, eyeY: 3.6, eyeR: 3.0, eye: { iris: "#06b6d4", irisDark: "#155e75", lidMat: shell, lashes: 0 },
-    mouthY: -5.4, mouthW: 2.0, mouth: { tongue: "#f58ca0" },
-  });
-  return {
-    root,
-    update: (e, t) => {
-      rig(e);
-      tip.rotation.y = t * 1.5;
-      (tip.material as THREE.MeshStandardMaterial).emissiveIntensity = 1 + Math.sin(t * 4) * 0.5;
-    },
-  };
-}
-
-export const AVATARS: Record<string, () => Avatar> = { fox, gizmo, pip, monster, pumpkin, robot };
+export const AVATARS: Record<string, () => Avatar> = { fox, pip, monster, pumpkin, robot };

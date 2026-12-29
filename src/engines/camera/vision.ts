@@ -1,7 +1,7 @@
 // Lazy-loaded MediaPipe face tracking, hand gestures and person segmentation.
 // The WASM version must match the installed @mediapipe/tasks-vision (pinned in package.json).
-import { FaceSteadier, type SteadyFace } from "./smoothing";
-import type { FaceLandmarker, FaceLandmarkerResult, GestureRecognizer, ImageSegmenter } from "@mediapipe/tasks-vision";
+import { FaceSteadier } from "./smoothing";
+import type { FaceLandmarker, GestureRecognizer, ImageSegmenter } from "@mediapipe/tasks-vision";
 
 const MP_VERSION = "1.5.0";
 const WASM_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/wasm`;
@@ -27,13 +27,28 @@ function quietMediaPipeLogs() {
   };
 }
 
+/** Checked at run time: bundlers rewrite `typeof window` when they build. */
+export const IN_WORKER = "WorkerGlobalScope" in globalThis;
+
+/** Bundlers may turn a module worker into a classic one. Only the classic kind accepts importScripts. */
+function inModuleWorker() {
+  if (!IN_WORKER) return false;
+  try {
+    (globalThis as unknown as { importScripts(...urls: string[]): void }).importScripts();
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 let filesetPromise: Promise<{ mp: typeof import("@mediapipe/tasks-vision"); fileset: unknown }> | null = null;
 
 function loadFileset() {
   quietMediaPipeLogs();
   filesetPromise ??= (async () => {
     const mp = await import("@mediapipe/tasks-vision");
-    const fileset = await mp.FilesetResolver.forVisionTasks(WASM_BASE);
+    // Module workers can only load the ES-module build of the runtime, classic ones only the other.
+    const fileset = await mp.FilesetResolver.forVisionTasks(WASM_BASE, inModuleWorker());
     return { mp, fileset };
   })().catch((e) => {
     filesetPromise = null; // allow a retry after a network failure
@@ -42,11 +57,12 @@ function loadFileset() {
   return filesetPromise;
 }
 
-async function withGpuFallback<T>(create: (delegate: "GPU" | "CPU") => Promise<T>): Promise<T> {
+export type Delegate = "GPU" | "CPU";
+async function withFallback<T>(first: Delegate, create: (delegate: Delegate) => Promise<T>): Promise<T> {
   try {
-    return await create("GPU");
+    return await create(first);
   } catch {
-    return await create("CPU");
+    return await create(first === "GPU" ? "CPU" : "GPU");
   }
 }
 
@@ -69,6 +85,8 @@ function makeClock() {
  * same frozen frame; otherwise the mask lands where the face used to be and skin shows.
  */
 export type CameraFrame = { image: HTMLCanvasElement; width: number; height: number; /** Changes with each new frame. */ time: number };
+/** What the trackers look at: a frozen frame, or a copy of one inside a worker. */
+export type TrackInput = { image: TexImageSource; width: number; height: number; time: number };
 
 export type Pt = { x: number; y: number };
 
@@ -153,6 +171,16 @@ export function columnMajor(data: ArrayLike<number>): Float32Array {
     for (let c = 0; c < 4; c++) m[c * 4 + r] = isColumnMajor ? data[c * 4 + r] : data[r * 4 + c];
   return m;
 }
+
+/** What tracking knows about one face, before it is placed on any canvas. */
+export type FaceReading = { slot: number; norm: { x: number; y: number; z: number }[]; matrix: Float32Array | null; shapes: Map<string, number> | null };
+/** Hand landmarks in the camera frame (0..1) and the recognised gesture. */
+export type HandReading = { pts: Pt[]; gesture: string; score: number };
+export type PersonMask = { mask: Uint8Array<ArrayBuffer>; w: number; h: number };
+
+export const placeFaces = (r: FaceReading[], vp: Viewport): Face[] => r.map((f) => toFace(f.norm, f.shapes, vp, f.matrix, f.slot));
+export const placeHands = (r: HandReading[], { crop, w, h, mirror }: Viewport): Hand[] =>
+  r.map((x) => ({ ...x, pts: x.pts.map((l) => ({ x: (((mirror ? 1 - l.x : l.x) - crop.x) / crop.w) * w, y: ((l.y - crop.y) / crop.h) * h })) }));
 
 export function toFace(
   landmarks: { x: number; y: number; z: number }[],
@@ -246,15 +274,12 @@ export function toFace(
 export class FaceTracker {
   private landmarker: FaceLandmarker | null = null;
   private clock = makeClock();
-  private lastVideoTime = -1;
-  private last: FaceLandmarkerResult | null = null;
   private steadier = new FaceSteadier();
-  private steady: SteadyFace[] = [];
 
-  static async create(maxFaces = 2): Promise<FaceTracker> {
+  static async create(prefer: Delegate = "GPU", maxFaces = 2): Promise<FaceTracker> {
     const { mp, fileset } = await loadFileset();
     const t = new FaceTracker();
-    t.landmarker = await withGpuFallback((delegate) =>
+    t.landmarker = await withFallback(prefer, (delegate) =>
       mp.FaceLandmarker.createFromOptions(fileset as never, {
         baseOptions: { modelAssetPath: FACE_MODEL, delegate },
         runningMode: "VIDEO",
@@ -269,23 +294,17 @@ export class FaceTracker {
     return t;
   }
 
-  /** Detect once per new camera frame; returns faces in canvas space. */
-  detect(video: CameraFrame, vp: Viewport): Face[] {
+  track(frame: TrackInput): FaceReading[] {
     if (!this.landmarker) return [];
-    if (video.time !== this.lastVideoTime) {
-      this.lastVideoTime = video.time;
-      const now = this.clock();
-      const r = (this.last = this.landmarker.detectForVideo(video.image, now));
-      const raw = (r.faceLandmarks ?? []).map((norm, i) => {
-        const m = r.facialTransformationMatrixes?.[i]?.data;
-        return { norm, matrix: m ? columnMajor(m) : null };
-      });
-      this.steady = this.steadier.update(raw, now, video.height / Math.max(1, video.width));
-    }
-    return this.steady.map((f) => {
-      const cats = this.last?.faceBlendshapes?.[f.index]?.categories;
-      const blend = cats ? new Map(cats.map((c) => [c.categoryName, c.score])) : null;
-      return toFace(f.norm, blend, vp, f.matrix, f.slot);
+    const now = this.clock();
+    const r = this.landmarker.detectForVideo(frame.image, now);
+    const raw = (r.faceLandmarks ?? []).map((norm, i) => {
+      const m = r.facialTransformationMatrixes?.[i]?.data;
+      return { norm, matrix: m ? columnMajor(m) : null };
+    });
+    return this.steadier.update(raw, now, frame.height / Math.max(1, frame.width)).map((f) => {
+      const cats = r.faceBlendshapes?.[f.index]?.categories;
+      return { slot: f.slot, norm: f.norm, matrix: f.matrix, shapes: cats ? new Map(cats.map((c) => [c.categoryName, c.score])) : null };
     });
   }
 
@@ -304,14 +323,11 @@ export type Hand = { pts: Pt[]; gesture: string; score: number };
 export class HandTracker {
   private recognizer: GestureRecognizer | null = null;
   private clock = makeClock();
-  private lastVideoTime = -1;
-  private frame = 0;
-  private last: { landmarks: { x: number; y: number }[][]; gestures: { categoryName: string; score: number }[][] } = { landmarks: [], gestures: [] };
 
-  static async create(): Promise<HandTracker> {
+  static async create(prefer: Delegate = "GPU"): Promise<HandTracker> {
     const { mp, fileset } = await loadFileset();
     const t = new HandTracker();
-    t.recognizer = await withGpuFallback((delegate) =>
+    t.recognizer = await withFallback(prefer, (delegate) =>
       mp.GestureRecognizer.createFromOptions(fileset as never, {
         baseOptions: { modelAssetPath: GESTURE_MODEL, delegate },
         runningMode: "VIDEO",
@@ -324,18 +340,13 @@ export class HandTracker {
     return t;
   }
 
-  /** Runs on every other camera frame (hands change slower than faces; saves battery). */
-  detect(video: CameraFrame, vp: Viewport): Hand[] {
+  track(frame: TrackInput): HandReading[] {
     if (!this.recognizer) return [];
-    if (video.time !== this.lastVideoTime) {
-      this.lastVideoTime = video.time;
-      if (this.frame++ % 2 === 0) this.last = this.recognizer.recognizeForVideo(video.image, this.clock());
-    }
-    const { crop, w, h, mirror } = vp;
-    return this.last.landmarks.map((lm, i) => ({
-      pts: lm.map((l) => ({ x: (((mirror ? 1 - l.x : l.x) - crop.x) / crop.w) * w, y: ((l.y - crop.y) / crop.h) * h })),
-      gesture: this.last.gestures[i]?.[0]?.categoryName ?? "None",
-      score: this.last.gestures[i]?.[0]?.score ?? 0,
+    const r = this.recognizer.recognizeForVideo(frame.image, this.clock());
+    return r.landmarks.map((lm, i) => ({
+      pts: lm.map((l) => ({ x: l.x, y: l.y })),
+      gesture: r.gestures[i]?.[0]?.categoryName ?? "None",
+      score: r.gestures[i]?.[0]?.score ?? 0,
     }));
   }
 
@@ -351,17 +362,16 @@ export class HandTracker {
 export class Segmenter {
   private segmenter: ImageSegmenter | null = null;
   private clock = makeClock();
-  private input: HTMLCanvasElement = document.createElement("canvas");
-  private ictx = this.input.getContext("2d", { willReadFrequently: false })!;
-  private lastVideoTime = -1;
-  mask: Uint8Array | null = null;
-  maskW = 0;
-  maskH = 0;
+  private input: HTMLCanvasElement | OffscreenCanvas = IN_WORKER ? new OffscreenCanvas(1, 1) : document.createElement("canvas");
+  private ictx = this.input.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  private mask: Uint8Array<ArrayBuffer> | null = null;
+  private maskW = 0;
+  private maskH = 0;
 
-  static async create(): Promise<Segmenter> {
+  static async create(prefer: Delegate = "GPU"): Promise<Segmenter> {
     const { mp, fileset } = await loadFileset();
     const s = new Segmenter();
-    s.segmenter = await withGpuFallback((delegate) =>
+    s.segmenter = await withFallback(prefer, (delegate) =>
       mp.ImageSegmenter.createFromOptions(fileset as never, {
         baseOptions: { modelAssetPath: SEGMENT_MODEL, delegate },
         runningMode: "VIDEO",
@@ -372,10 +382,9 @@ export class Segmenter {
     return s;
   }
 
-  /** Segment the raw camera frame (not cropped or mirrored). Returns true when the mask changed. */
-  update(video: CameraFrame): boolean {
-    if (!this.segmenter || video.time === this.lastVideoTime) return false;
-    this.lastVideoTime = video.time;
+  /** Segment the raw camera frame (not cropped or mirrored). */
+  track(video: TrackInput): PersonMask | null {
+    if (!this.segmenter) return null;
 
     // Downscale first: the model runs at 256px anyway and the mask uploads stay tiny.
     const w = 256;
@@ -384,9 +393,8 @@ export class Segmenter {
       this.input.width = w;
       this.input.height = h;
     }
-    this.ictx.drawImage(video.image, 0, 0, w, h);
+    this.ictx.drawImage(video.image as CanvasImageSource, 0, 0, w, h);
 
-    let changed = false;
     this.segmenter.segmentForVideo(this.input, this.clock(), (result) => {
       const masks = result.confidenceMasks;
       if (!masks?.length) return;
@@ -402,9 +410,8 @@ export class Segmenter {
       const m = this.mask;
       // Temporal smoothing hides frame-to-frame edge flicker.
       for (let i = 0; i < n; i++) m[i] = m[i] * 0.35 + f[i] * 255 * 0.65;
-      changed = true;
     });
-    return changed;
+    return this.mask ? { mask: this.mask.slice(), w: this.maskW, h: this.maskH } : null;
   }
 
   close() {
