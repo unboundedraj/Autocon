@@ -62,6 +62,13 @@ function makeClock() {
 // ---------------------------------------------------------------------------
 // Geometry
 
+/**
+ * One frozen camera frame. Tracking takes tens of milliseconds and the video keeps playing
+ * meanwhile, so everything (tracking, lighting, segmentation, the picture itself) must read the
+ * same frozen frame; otherwise the mask lands where the face used to be and skin shows.
+ */
+export type CameraFrame = { image: HTMLCanvasElement; width: number; height: number; /** Changes with each new frame. */ time: number };
+
 export type Pt = { x: number; y: number };
 
 /** Maps normalised camera-frame points onto the visible canvas (y-down px). */
@@ -253,11 +260,11 @@ export class FaceTracker {
   }
 
   /** Detect once per new camera frame; returns faces in canvas space. */
-  detect(video: HTMLVideoElement, vp: Viewport): Face[] {
-    if (!this.landmarker || video.readyState < 2) return [];
-    if (video.currentTime !== this.lastVideoTime) {
-      this.lastVideoTime = video.currentTime;
-      this.last = this.landmarker.detectForVideo(video, this.clock());
+  detect(video: CameraFrame, vp: Viewport): Face[] {
+    if (!this.landmarker) return [];
+    if (video.time !== this.lastVideoTime) {
+      this.lastVideoTime = video.time;
+      this.last = this.landmarker.detectForVideo(video.image, this.clock());
     }
     const r = this.last;
     if (!r?.faceLandmarks?.length) return [];
@@ -304,11 +311,11 @@ export class HandTracker {
   }
 
   /** Runs on every other camera frame (hands change slower than faces; saves battery). */
-  detect(video: HTMLVideoElement, vp: Viewport): Hand[] {
-    if (!this.recognizer || video.readyState < 2) return [];
-    if (video.currentTime !== this.lastVideoTime) {
-      this.lastVideoTime = video.currentTime;
-      if (this.frame++ % 2 === 0) this.last = this.recognizer.recognizeForVideo(video, this.clock());
+  detect(video: CameraFrame, vp: Viewport): Hand[] {
+    if (!this.recognizer) return [];
+    if (video.time !== this.lastVideoTime) {
+      this.lastVideoTime = video.time;
+      if (this.frame++ % 2 === 0) this.last = this.recognizer.recognizeForVideo(video.image, this.clock());
     }
     const { crop, w, h, mirror } = vp;
     return this.last.landmarks.map((lm, i) => ({
@@ -352,18 +359,18 @@ export class Segmenter {
   }
 
   /** Segment the raw camera frame (not cropped or mirrored). Returns true when the mask changed. */
-  update(video: HTMLVideoElement): boolean {
-    if (!this.segmenter || video.readyState < 2 || video.currentTime === this.lastVideoTime) return false;
-    this.lastVideoTime = video.currentTime;
+  update(video: CameraFrame): boolean {
+    if (!this.segmenter || video.time === this.lastVideoTime) return false;
+    this.lastVideoTime = video.time;
 
     // Downscale first: the model runs at 256px anyway and the mask uploads stay tiny.
     const w = 256;
-    const h = Math.max(1, Math.round((w * video.videoHeight) / Math.max(video.videoWidth, 1)));
+    const h = Math.max(1, Math.round((w * video.height) / Math.max(video.width, 1)));
     if (this.input.width !== w || this.input.height !== h) {
       this.input.width = w;
       this.input.height = h;
     }
-    this.ictx.drawImage(video, 0, 0, w, h);
+    this.ictx.drawImage(video.image, 0, 0, w, h);
 
     let changed = false;
     this.segmenter.segmentForVideo(this.input, this.clock(), (result) => {

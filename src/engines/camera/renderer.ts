@@ -8,7 +8,7 @@ import { BACKGROUND_FS, BEHIND_FS, BLUR_FS, COPY_FS, MAX_WARPS, MOSAIC_FS, OVERL
 import { buildFilterShader, FILTERS_BY_ID } from "./filters";
 import { DEFAULT_CUSTOM, LENSES_BY_ID, type CustomSpec } from "./lenses";
 import { BACKGROUNDS_BY_ID } from "./backgrounds";
-import { FaceTracker, HandTracker, Segmenter, type Face, type Hand, type Viewport } from "./vision";
+import { FaceTracker, HandTracker, Segmenter, type CameraFrame, type Face, type Hand, type Viewport } from "./vision";
 import { GestureFx } from "./effects";
 import type { ThreeLayer } from "./three/layer";
 
@@ -73,6 +73,9 @@ export class MysticCamRenderer {
 
   private layer: ThreeLayer | null = null;
   private layerPromise: Promise<void> | null = null;
+
+  private frame: CameraFrame = { image: document.createElement("canvas"), width: 0, height: 0, time: -1 };
+  private frameCtx = this.frame.image.getContext("2d", { alpha: false })!;
 
   private broken = new Set<string>();
 
@@ -199,9 +202,9 @@ export class MysticCamRenderer {
     if (this.status.hands === "error") this.setStatus({ hands: "idle", error: undefined });
   }
 
-  private viewport(video: HTMLVideoElement): Viewport {
+  private viewport(video: CameraFrame): Viewport {
     const W = this.output.width, H = this.output.height;
-    const va = video.videoWidth / video.videoHeight;
+    const va = video.width / video.height;
     const ca = W / H;
     const crop = va > ca
       ? { w: ca / va, h: 1, x: (1 - ca / va) / 2, y: 0 }
@@ -209,8 +212,22 @@ export class MysticCamRenderer {
     return { w: W, h: H, crop, mirror: this.mirror };
   }
 
-  render(video: HTMLVideoElement, now: number) {
-    if (video.readyState < 2 || !video.videoWidth) return;
+  /** Freeze the current camera frame; see CameraFrame. */
+  private freeze(video: HTMLVideoElement): CameraFrame {
+    const f = this.frame, w = video.videoWidth, h = video.videoHeight;
+    if (f.width === w && f.height === h && f.time === video.currentTime) return f;
+    if (f.width !== w || f.height !== h) {
+      f.image.width = f.width = w;
+      f.image.height = f.height = h;
+    }
+    f.time = video.currentTime;
+    this.frameCtx.drawImage(video, 0, 0, w, h);
+    return f;
+  }
+
+  render(source: HTMLVideoElement, now: number) {
+    if (source.readyState < 2 || !source.videoWidth) return;
+    const video = this.freeze(source);
     const t = now / 1000;
 
     const W = this.output.width, H = this.output.height;
@@ -240,7 +257,7 @@ export class MysticCamRenderer {
 
     const g = this.g;
     const crop = [vp.crop.x, vp.crop.y, vp.crop.w, vp.crop.h];
-    g.upload(this.videoTex, video);
+    g.upload(this.videoTex, video.image);
 
     // ---- pass 1: crop + mirror
     g.draw(g.program("source", SOURCE_FS), this.A, { u_video: this.videoTex }, {

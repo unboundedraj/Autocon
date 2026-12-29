@@ -14,7 +14,7 @@ import { EYE_A, EYE_B, FACE_OVAL, LIPS_INNER, MASKS, customMask, hoodMaterial, m
 import type { CustomSpec } from "../lenses";
 import { buildHood } from "./helmets";
 import { AVATARS, type Avatar } from "./avatars";
-import type { Face, Viewport } from "../vision";
+import type { CameraFrame, Face, Viewport } from "../vision";
 
 const FOV = 63; // MediaPipe face-geometry default vertical field of view
 const MAX_FACES = 2;
@@ -229,9 +229,9 @@ export class ThreeLayer {
     if (oldMouth) this.disposeMaterial(oldMouth);
   }
 
-  private estimateLight(video: HTMLVideoElement) {
+  private estimateLight(video: CameraFrame) {
     if (this.frame++ % 8 !== 0) return;
-    this.probeCtx.drawImage(video, 0, 0, 12, 12);
+    this.probeCtx.drawImage(video.image, 0, 0, 12, 12);
     const d = this.probeCtx.getImageData(0, 0, 12, 12).data;
     let r = 0, g = 0, b = 0;
     for (let i = 0; i < d.length; i += 4) {
@@ -271,8 +271,8 @@ export class ThreeLayer {
   }
 
   /** Renders into `this.canvas` at the output size. Returns false when nothing was drawn. */
-  render(video: HTMLVideoElement, faces: Face[], vp: Viewport, t: number): boolean {
-    const vw = video.videoWidth, vh = video.videoHeight;
+  render(video: CameraFrame, faces: Face[], vp: Viewport, t: number): boolean {
+    const vw = video.width, vh = video.height;
     if (!vw || !vh || !this.fxId) return false;
     const W = vp.w, H = vp.h;
     if (this.canvas.width !== W || this.canvas.height !== H) this.renderer.setSize(W, H, false);
