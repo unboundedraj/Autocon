@@ -80,6 +80,8 @@ export class MysticCamRenderer {
   sel: Selection = { lens: "none", filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: false, gestures: true, custom: DEFAULT_CUSTOM };
   status: RendererStatus = { face: "idle", segmentation: "idle", effects3d: "idle", hands: "idle", faces: 0, shielded: false };
   onStatus?: (s: RendererStatus) => void;
+  /** Stands in for the face tracker (used by the lab). */
+  faceSource?: (vp: Viewport) => Face[];
 
   constructor(output: HTMLCanvasElement) {
     this.output = output;
@@ -199,6 +201,11 @@ export class MysticCamRenderer {
     if (this.status.hands === "error") this.setStatus({ hands: "idle", error: undefined });
   }
 
+  /** Resolves once everything the 3D layer loads in the background has arrived. */
+  whenSettled(): Promise<void> {
+    return this.layerPromise ?? Promise.resolve();
+  }
+
   private viewport(video: HTMLVideoElement): Viewport {
     const W = this.output.width, H = this.output.height;
     const va = video.videoWidth / video.videoHeight;
@@ -223,7 +230,8 @@ export class MysticCamRenderer {
     let faces: Face[] = [];
     // Gesture effects aim at your eyes and head, so they need face tracking too.
     if (lens.needsFace || this.sel.gestures) {
-      if (this.status.face !== "error") this.ensureTracker();
+      if (this.faceSource) faces = this.faceSource(vp);
+      else if (this.status.face !== "error") this.ensureTracker();
       if (this.tracker) faces = this.tracker.detect(video, vp);
     }
     this.setStatus({ faces: faces.length });

@@ -142,7 +142,7 @@ function columnMajor(data: number[]): Float32Array {
   return m;
 }
 
-function toFace(
+export function toFace(
   landmarks: { x: number; y: number; z: number }[],
   blend: Map<string, number> | null,
   vp: Viewport,
