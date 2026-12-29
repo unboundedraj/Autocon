@@ -89,6 +89,8 @@ export class ThreeLayer {
   private maskMat: THREE.Material | null = null;
   private mouthMat: THREE.Material | null = null;
   private pulse = false;
+  private inv = new THREE.Matrix4();
+  private chin = new THREE.Vector3();
   private probe = document.createElement("canvas");
   private probeCtx: CanvasRenderingContext2D;
   private frame = 0;
@@ -270,6 +272,19 @@ export class ThreeLayer {
     this.windingChecked = true;
   }
 
+  /** A wide-open jaw can drop below a character's head: stretch the head down to keep it hidden. */
+  private coverChin(root: THREE.Object3D, head: THREE.Matrix4, f: Face, vw: number, vh: number) {
+    const focal = vh / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    const k = 152 * 3, m = head.elements;
+    const z = m[2] * CANON_POSITIONS[k] + m[6] * CANON_POSITIONS[k + 1] + m[10] * CANON_POSITIONS[k + 2] + m[14];
+    const n = f.norm[152];
+    this.chin.set(((n.x * vw - vw / 2) * -z) / focal, ((n.y * vh - vh / 2) * z) / focal, z).applyMatrix4(this.inv.copy(head).invert());
+    const drop = Math.max(0, CANON_POSITIONS[k + 1] - 0.3 - this.chin.y);
+    const top = 10, s = Math.min(1.35, 1 + (drop * 1.3) / 20);
+    root.scale.y = s;
+    root.position.y = top * (1 - s);
+  }
+
   /** Renders into `this.canvas` at the output size. Returns false when nothing was drawn. */
   render(video: CameraFrame, faces: Face[], vp: Viewport, t: number): boolean {
     const vw = video.width, vh = video.height;
@@ -302,6 +317,7 @@ export class ThreeLayer {
         s.anchor.matrixWorldNeedsUpdate = true;
       }
       s.avatar?.update(f.expr, t);
+      if (s.avatar && f.matrix) this.coverChin(s.avatar.root, s.anchor.matrix, f, vw, vh);
 
       if (s.maskMesh.visible) {
         // Face outline centre, used to inflate the mask outward.
