@@ -11,6 +11,7 @@
 import * as THREE from "three";
 import type { Expression } from "../vision";
 import { fox } from "./fox";
+import { PEOPLE } from "./people";
 import { robot } from "./robot";
 
 export type AvatarContext = {
@@ -779,4 +780,4 @@ const pip = () => character({
   },
 });
 
-export const AVATARS: Record<string, () => Avatar> = { fox, pip, monster, pumpkin, robot };
+export const AVATARS: Record<string, () => Avatar> = { ...PEOPLE, fox, pip, monster, pumpkin, robot };

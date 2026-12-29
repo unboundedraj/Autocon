@@ -20,6 +20,9 @@ export type Lens = {
 
 const mask = (id: string, name: string, swatch: string): Lens => ({ id, name, swatch, needsFace: true, cover: true, fx: id });
 
+/** Cartoon people in three/people.ts. */
+const person = (id: string, name: string, emoji: string): Lens => ({ id, name, emoji, needsFace: true, cover: true, fx: id, helmet: true });
+
 export const LENSES: Lens[] = [
   mask("chrome", "Chrome", "radial-gradient(circle at 35% 30%,#ffffff,#9ca3af 45%,#1f2937 80%,#e5e7eb)"),
   mask("gilded", "Gilded", "radial-gradient(circle at 35% 30%,#fff3c4,#e0a93b 45%,#7a5410)"),
@@ -41,6 +44,12 @@ export const LENSES: Lens[] = [
   mask("noh", "Noh", "radial-gradient(circle at 50% 40%,#f4efe4 55%,#b91c1c 56% 62%,#f4efe4 63%)"),
   mask("kumadori", "Kumadori", "linear-gradient(135deg,#f8f5f0 35%,#c81e1e 36% 46%,#f8f5f0 47%)"),
   mask("totem", "Totem", "repeating-linear-gradient(0deg,#7a4e2d 0 6px,#0f766e 6px 9px,#7a4e2d 9px 14px,#b91c1c 14px 17px)"),
+  person("kabir", "Kabir", "🧔🏽"),
+  person("zoya", "Zoya", "👩🏽‍🦱"),
+  person("theo", "Theo", "👨🏻‍🦰"),
+  person("amara", "Amara", "👩🏿‍🦱"),
+  person("hana", "Hana", "👩🏻"),
+  person("gus", "Gus", "👨🏼‍🦳"),
   { id: "fox", name: "Fox", emoji: "🦊", needsFace: true, cover: true, fx: "fox", helmet: true },
   { id: "pip", name: "Captain Pip", emoji: "🏴‍☠️", needsFace: true, cover: true, fx: "pip", helmet: true },
   { id: "monster", name: "Monster", emoji: "👾", needsFace: true, cover: true, fx: "monster", helmet: true },
