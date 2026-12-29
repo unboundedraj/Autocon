@@ -3,7 +3,9 @@
 import { DEFAULT_CUSTOM, LENSES } from "../lenses";
 import { MysticCamRenderer, type Selection } from "../renderer";
 import { CALM, REST, labFace, randoms, rawFace, type Mood, type Pose, type RawFace } from "./fakeFace";
-import { StandIn, type Room } from "./standIn";
+import { FaceSteadier } from "../smoothing";
+import { columnMajor } from "../vision";
+import { StandIn, type Marker, type Room } from "./standIn";
 
 const VW = 1280, VH = 960; // synthetic camera
 const OW = 720, OH = 960; // output picture
@@ -23,6 +25,17 @@ export const SHOTS: Shot[] = [
   { label: "hood 30°", pose: { yaw: 30 }, hood: true },
   { label: "warm side", room: "side" },
   { label: "dim", room: "dim" },
+];
+/** Beyond normal use, for the coverage test only. */
+export const STRESS: Shot[] = [
+  { label: "max jaw", mood: { jaw: 1.35, smile: 0.4 } },
+  { label: "max jaw, up", mood: { jaw: 1.35 }, pose: { pitch: 25 } },
+  { label: "max jaw, turned, hood", mood: { jaw: 1.35 }, pose: { yaw: 45 }, hood: true },
+  { label: "55° left", pose: { yaw: -55 } },
+  { label: "55° right, tilted", pose: { yaw: 55, roll: 25 } },
+  { label: "down 35°", pose: { pitch: -35 } },
+  { label: "near", pose: { z: -28 } },
+  { label: "far", pose: { z: -85 } },
 ];
 export const LAB_LENSES = LENSES.filter((l) => l.fx);
 
@@ -49,6 +62,17 @@ export class Lab {
     this.cam.sel = { ...this.cam.sel, lens: "none", gestures: false, custom: DEFAULT_CUSTOM, ...s };
   }
 
+  /** Extra renders of the same moment without redrawing the person. */
+  private redraw(shot: Omit<Shot, "label">) {
+    if (!this.raw || shot !== this.redrawn) {
+      this.redrawn = shot;
+      this.frame({ ...shot, room: "coverage" }, 33);
+      return;
+    }
+    this.cam.render(this.video, (this.now += 33));
+  }
+  private redrawn: unknown = null;
+
   private get video() {
     return this.person.canvas as unknown as HTMLVideoElement;
   }
@@ -62,9 +86,9 @@ export class Lab {
   }
 
   /** Render one frame of the synthetic camera. `tracked` overrides what the tracker reports. */
-  frame(shot: Omit<Shot, "label">, dtMs = 33, tracked?: RawFace) {
+  frame(shot: Omit<Shot, "label">, dtMs = 33, tracked?: RawFace, marker?: Marker) {
     const pose = { ...REST, ...shot.pose }, mood = { ...CALM, ...shot.mood }, room = shot.room ?? "bright";
-    this.person.render(pose, mood, room);
+    this.person.render(pose, mood, room, marker);
     this.raw = tracked ?? rawFace(pose, mood, VW, VH);
     this.now += dtMs;
     this.cam.render(this.video, this.now);
@@ -112,11 +136,14 @@ export class Lab {
     return x.getImageData(0, 0, OW, OH).data;
   }
 
-  /** Magenta (= uncovered face) pixels in the current picture. */
-  private exposed() {
-    const d = this.read();
+  /** Uncovered face pixels: those that follow the hidden face as it changes from magenta to green. */
+  private exposed(shot: Omit<Shot, "label">, dtMs = 33, tracked?: RawFace) {
+    this.frame({ ...shot, room: "coverage" }, dtMs, tracked);
+    const a = this.read();
+    this.frame({ ...shot, room: "coverage" }, 0, tracked, "#00ff00");
+    const b = this.read();
     let n = 0;
-    for (let i = 0; i < d.length; i += 4) if (d[i] > 90 && d[i + 2] > 90 && d[i + 1] < 60 && Math.abs(d[i] - d[i + 2]) < 40) n++;
+    for (let i = 0; i < a.length; i += 4) if (a[i] - b[i] > 40 && b[i + 1] - a[i + 1] > 40 && a[i + 2] - b[i + 2] > 40) n++;
     return n;
   }
 
@@ -124,12 +151,12 @@ export class Lab {
   coverage(ids: string[], shots: Shot[] = SHOTS) {
     const bad: { id: string; shot: string; px: number }[] = [];
     this.select({ lens: "none" });
-    this.frame({ room: "coverage" });
-    const control = this.exposed();
+    const control = this.exposed({});
     for (const id of ids) for (const s of shots) {
       this.select({ lens: id, hood: !!s.hood });
-      this.frame({ ...s, room: "coverage" });
-      const px = this.exposed();
+      // Let animated characters finish moving, so the only change between test frames is the marker.
+      for (let k = 0; k < 10; k++) this.redraw(s);
+      const px = this.exposed(s);
       if (px) bad.push({ id, shot: s.label, px });
     }
     this.room = null;
@@ -155,7 +182,12 @@ export class Lab {
    * Steadiness and speed. `still`: frame-to-frame change of the picture with a motionless head and
    * noisy tracking. `turn`: uncovered face pixels during a fast shake (peak about 300°/s) with the same noise.
    */
-  motion(lens: string, smooth?: (r: RawFace, tMs: number) => RawFace) {
+  motion(lens: string, steady = true) {
+    const st = new FaceSteadier();
+    const smooth = steady ? (r: RawFace, t: number): RawFace => {
+      const f = st.update([{ norm: r.norm, matrix: columnMajor(r.matrix) }], t, VH / VW)[0];
+      return { norm: f.norm, matrix: Array.from(f.matrix!), blend: r.blend };
+    } : null;
     const rnd = randoms(7);
     const noise = { px: 0.6, cm: 0.06, deg: 0.35, rnd };
     const track = (pose: Pose) => {
@@ -182,8 +214,7 @@ export class Lab {
     for (let k = 0; k < 60; k++) {
       const s = k / 30;
       const pose = { ...REST, yaw: 38 * Math.sin(s * 8), x: 7 * Math.sin(s * 6), roll: 10 * Math.sin(s * 5) };
-      this.frame({ pose, room: "coverage" }, 33, track(pose));
-      worst = Math.max(worst, this.exposed());
+      worst = Math.max(worst, this.exposed({ pose }, 33, track(pose)));
     }
     return { still: +(diff / n).toFixed(3), turnExposed: worst };
   }

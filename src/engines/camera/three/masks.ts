@@ -211,6 +211,8 @@ export type MaskDef = {
   hood: "same" | "fabric" | "velvet";
   /** Base colour for a "same" hood (the mask's painted colour map isn't reused on the hood). */
   hoodColor?: string;
+  /** Lit by the photographed studio, which gives metal something to reflect. */
+  metal?: boolean;
   /** Emissive pulse, for glowing masks. */
   pulse?: boolean;
   /** Open mouth: show a painted mouth instead of keeping it sealed with the mask surface. */
@@ -222,6 +224,7 @@ export type MaskDef = {
 const TONGUE: MouthDef = { kind: "tongue" };
 
 const chrome: MaskDef = {
+  metal: true,
   hood: "fabric",
   mouth: TONGUE,
   material: () => {
@@ -237,6 +240,7 @@ const chrome: MaskDef = {
 };
 
 const gilded: MaskDef = {
+  metal: true,
   hood: "velvet",
   mouth: TONGUE,
   material: () => {
@@ -449,7 +453,7 @@ const lava: MaskDef = {
       trace(ex, eye, 1.0);
       ex.fill();
     }
-    return new THREE.MeshStandardMaterial({ color: "#ffffff", map: tex(c, true), roughness: 0.92, bumpMap: tex(b), bumpScale: 2.5, emissive: "#ffffff", emissiveMap: tex(e, true), emissiveIntensity: 1.8 });
+    return new THREE.MeshStandardMaterial({ color: new THREE.Color().setScalar(2.6), map: tex(c, true), roughness: 0.92, bumpMap: tex(b), bumpScale: 2.5, emissive: "#ffffff", emissiveMap: tex(e, true), emissiveIntensity: 1.8 });
   },
 };
 
@@ -506,6 +510,7 @@ const hologram: MaskDef = {
 };
 
 const bronze: MaskDef = {
+  metal: true,
   hood: "same",
   hoodColor: "#8f6a3e",
   material: () => {
@@ -595,6 +600,7 @@ const jade: MaskDef = {
 };
 
 const rosegold: MaskDef = {
+  metal: true,
   hood: "velvet",
   mouth: TONGUE,
   material: () => {
@@ -1261,22 +1267,48 @@ export function mouthMaterial(def: MouthDef): THREE.Material {
   return new THREE.MeshStandardMaterial({ map: tex(c, true), roughness: 0.55, envMapIntensity: 0.12, emissive: "#ffffff", emissiveMap: tex(c, true), emissiveIntensity: 0.35, side: THREE.DoubleSide });
 }
 
+let weaveTex: THREE.Texture | undefined;
+/** Ribbed knit, tiled over the hood. Shared by every hood and kept for the session. */
+function weave() {
+  if (weaveTex) return weaveTex;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const x = c.getContext("2d")!;
+  const im = x.createImageData(64, 64);
+  for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) {
+    const rib = Math.abs(Math.sin((i / 64) * Math.PI * 2)), knit = 0.5 + 0.5 * Math.sin((j / 64) * Math.PI * 8 + Math.cos((i / 64) * Math.PI * 4) * 1.6);
+    im.data.set([255 * (0.25 + 0.5 * rib + 0.25 * knit * rib), 0, 0, 255], (j * 64 + i) * 4);
+    im.data[(j * 64 + i) * 4 + 1] = im.data[(j * 64 + i) * 4 + 2] = im.data[(j * 64 + i) * 4];
+  }
+  x.putImageData(im, 0, 0);
+  weaveTex = new THREE.CanvasTexture(c);
+  weaveTex.wrapS = weaveTex.wrapT = THREE.RepeatWrapping;
+  weaveTex.repeat.set(60, 22);
+  weaveTex.anisotropy = 8;
+  return weaveTex;
+}
+
 export function hoodMaterial(def: MaskDef, mask: THREE.Material): THREE.Material {
   const kind = def.hood;
   if (kind === "same") {
     // Same finish, minus the face-specific colour map (sockets, lips).
     const m = mask.clone() as THREE.MeshStandardMaterial;
     m.map = null;
+    m.bumpMap = null; // the relief is a face, not cloth
+    m.roughnessMap = null;
+    m.metalnessMap = null;
     m.emissiveMap = null;
     m.emissive?.set("#000000");
     if (def.hoodColor) m.color.set(def.hoodColor);
     return m;
   }
   return new THREE.MeshPhysicalMaterial({
-    color: kind === "velvet" ? "#2a0f2e" : "#101114",
-    roughness: 0.85,
-    sheen: 1,
-    sheenRoughness: 0.5,
-    sheenColor: new THREE.Color(kind === "velvet" ? "#8b5cf6" : "#6b7280"),
+    color: kind === "velvet" ? "#3b1552" : "#1c1e23",
+    roughness: 0.9,
+    sheen: 0.5,
+    sheenRoughness: 0.45,
+    sheenColor: new THREE.Color(kind === "velvet" ? "#7c4bd0" : "#4b5563"),
+    bumpMap: weave(),
+    bumpScale: kind === "velvet" ? 0.5 : 1.2,
   });
 }

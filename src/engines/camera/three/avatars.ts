@@ -519,7 +519,7 @@ function pumpkin(): Avatar {
   stem.position.set(0.4, h.c.y + h.r.y - 0.8, h.c.z);
   stem.rotation.z = -0.25;
   root.add(stem);
-  const glow = new THREE.MeshStandardMaterial({ color: "#ffcf6b", emissive: "#ff9d2e", emissiveIntensity: 2.2, side: THREE.DoubleSide });
+  const glow = new THREE.MeshStandardMaterial({ color: "#ffb347", emissive: "#ff9a1f", emissiveIntensity: 1, side: THREE.DoubleSide });
   const rim = new THREE.MeshStandardMaterial({ color: "#7a3305", roughness: 0.8, side: THREE.DoubleSide });
   const tri = (w: number, hh: number) => new THREE.Shape([new THREE.Vector2(-w / 2, -hh / 3), new THREE.Vector2(w / 2, -hh / 3), new THREE.Vector2(0, (2 * hh) / 3)]);
   const eyes = ([1, -1] as const).map((s) => {
@@ -580,7 +580,7 @@ function pumpkin(): Avatar {
         mouth.geometry = new THREE.ShapeGeometry(grin(e.jaw, e.smile), 4);
         conform(mouth.geometry, h, 0.95);
       }
-      glow.emissiveIntensity = 2.0 + Math.sin(t * 13) * 0.25 + Math.sin(t * 7.3) * 0.2; // candle flicker
+      glow.emissiveIntensity = 0.85 + Math.sin(t * 13) * 0.12 + Math.sin(t * 7.3) * 0.1; // candle flicker
     },
   };
 }

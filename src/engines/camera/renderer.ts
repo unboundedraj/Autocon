@@ -202,8 +202,9 @@ export class MysticCamRenderer {
   }
 
   /** Resolves once everything the 3D layer loads in the background has arrived. */
-  whenSettled(): Promise<void> {
-    return this.layerPromise ?? Promise.resolve();
+  async whenSettled(): Promise<void> {
+    await this.layerPromise;
+    await this.layer?.settled;
   }
 
   private viewport(video: HTMLVideoElement): Viewport {

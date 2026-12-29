@@ -1,5 +1,6 @@
 // Lazy-loaded MediaPipe face tracking, hand gestures and person segmentation.
 // The WASM version must match the installed @mediapipe/tasks-vision (pinned in package.json).
+import { FaceSteadier, type SteadyFace } from "./smoothing";
 import type { FaceLandmarker, FaceLandmarkerResult, GestureRecognizer, ImageSegmenter } from "@mediapipe/tasks-vision";
 
 const MP_VERSION = "1.5.0";
@@ -73,6 +74,8 @@ export type Viewport = {
 };
 
 export type Face = {
+  /** Which tracked person this is (0 or 1); stays the same while they are in view. */
+  slot: number;
   /** Raw normalised landmarks in the (unmirrored, uncropped) camera frame. */
   norm: { x: number; y: number; z: number }[];
   /** Column-major 4×4 canonical-face → camera transform (cm), when available. */
@@ -134,7 +137,7 @@ const mid = (a: Pt, b: Pt): Pt => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 export const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** MediaPipe doesn't document the packing; the face sits ~30-60 cm down -z, so find that translation. */
-function columnMajor(data: number[]): Float32Array {
+export function columnMajor(data: ArrayLike<number>): Float32Array {
   const m = new Float32Array(16);
   const isColumnMajor = Math.abs(data[14]) >= Math.abs(data[11]);
   for (let r = 0; r < 4; r++)
@@ -146,7 +149,8 @@ export function toFace(
   landmarks: { x: number; y: number; z: number }[],
   blend: Map<string, number> | null,
   vp: Viewport,
-  matrix: number[] | null,
+  matrix: ArrayLike<number> | null,
+  slot = 0,
 ): Face {
   const { crop, w, h, mirror } = vp;
   const pts = landmarks.map((l) => {
@@ -178,6 +182,7 @@ export function toFace(
   const lipGap = dist(p(13), p(14)) / Math.max(height, 1);
 
   return {
+    slot,
     norm: landmarks,
     matrix: matrix ? columnMajor(matrix) : null,
     blinkL: bs("eyeBlinkLeft"),
@@ -233,6 +238,8 @@ export class FaceTracker {
   private clock = makeClock();
   private lastVideoTime = -1;
   private last: FaceLandmarkerResult | null = null;
+  private steadier = new FaceSteadier();
+  private steady: SteadyFace[] = [];
 
   static async create(maxFaces = 2): Promise<FaceTracker> {
     const { mp, fileset } = await loadFileset();
@@ -257,14 +264,18 @@ export class FaceTracker {
     if (!this.landmarker || video.readyState < 2) return [];
     if (video.currentTime !== this.lastVideoTime) {
       this.lastVideoTime = video.currentTime;
-      this.last = this.landmarker.detectForVideo(video, this.clock());
+      const now = this.clock();
+      const r = (this.last = this.landmarker.detectForVideo(video, now));
+      const raw = (r.faceLandmarks ?? []).map((norm, i) => {
+        const m = r.facialTransformationMatrixes?.[i]?.data;
+        return { norm, matrix: m ? columnMajor(m) : null };
+      });
+      this.steady = this.steadier.update(raw, now, video.videoHeight / Math.max(1, video.videoWidth));
     }
-    const r = this.last;
-    if (!r?.faceLandmarks?.length) return [];
-    return r.faceLandmarks.map((lm, i) => {
-      const cats = r.faceBlendshapes?.[i]?.categories;
+    return this.steady.map((f) => {
+      const cats = this.last?.faceBlendshapes?.[f.index]?.categories;
       const blend = cats ? new Map(cats.map((c) => [c.categoryName, c.score])) : null;
-      return toFace(lm, blend, vp, r.facialTransformationMatrixes?.[i]?.data ?? null);
+      return toFace(f.norm, blend, vp, f.matrix, f.slot);
     });
   }
 

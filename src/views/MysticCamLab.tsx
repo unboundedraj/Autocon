@@ -2,7 +2,7 @@
 
 // Development-only test page for Mystic Cam (see src/engines/camera/lab).
 import { useEffect, useRef, useState } from "react";
-import { LAB_LENSES, Lab, SHOTS } from "@/engines/camera/lab/lab";
+import { LAB_LENSES, Lab, SHOTS, STRESS } from "@/engines/camera/lab/lab";
 
 export default function MysticCamLab() {
   const host = useRef<HTMLDivElement>(null);
@@ -14,7 +14,7 @@ export default function MysticCamLab() {
   useEffect(() => {
     const l = new Lab();
     lab.current = l;
-    (window as unknown as { __lab?: unknown }).__lab = { lab: l, SHOTS, ids: LAB_LENSES.map((x) => x.id) };
+    (window as unknown as { __lab?: unknown }).__lab = { lab: l, SHOTS, STRESS, ids: LAB_LENSES.map((x) => x.id) };
     let alive = true;
     l.ready().then(() => alive && setReady(true));
     return () => {
@@ -40,7 +40,7 @@ export default function MysticCamLab() {
           {LAB_LENSES.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select>
         <button type="button" className="border px-2 py-1 disabled:opacity-40" disabled={!ready} onClick={draw}>Contact sheet</button>
-        <button type="button" className="border px-2 py-1 disabled:opacity-40" disabled={!ready} onClick={() => setReport(JSON.stringify(lab.current!.coverage(ids), null, 1))}>Coverage test</button>
+        <button type="button" className="border px-2 py-1 disabled:opacity-40" disabled={!ready} onClick={() => setReport(JSON.stringify(lab.current!.coverage(ids, [...SHOTS, ...STRESS]), null, 1))}>Coverage test</button>
         <button type="button" className="border px-2 py-1 disabled:opacity-40" disabled={!ready} onClick={() => setReport(JSON.stringify(ids.map((i) => ({ i, msPerFrame: lab.current!.speed(i) }))))}>Speed</button>
         <span>{ready ? "Ready" : "Loading 3D…"}</span>
       </div>

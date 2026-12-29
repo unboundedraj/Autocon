@@ -1,12 +1,13 @@
 // A lit stand-in person for the lab, rendered into a canvas that plays the part of the camera.
-// In "coverage" mode the face glows pure magenta and everything else is black, so any magenta
-// left in the final picture is skin the mask failed to hide.
+// In "coverage" mode the face glows magenta (then green) and everything else is black, so a pixel
+// that shows both colours in turn is skin the mask failed to hide.
 import * as THREE from "three";
 import { CANON_INDICES, CANON_POSITIONS } from "../three/canonicalFace";
 import { EYE_A, EYE_B, LIPS_INNER } from "../three/masks";
 import { LAB_FOV, moodPositions, poseMatrix, type Mood, type Pose } from "./fakeFace";
 
 export type Room = "bright" | "dim" | "side" | "coverage";
+export type Marker = "#ff00ff" | "#00ff00";
 
 const ROOMS: Record<Exclude<Room, "coverage">, { wall: [string, string]; key: [string, number, THREE.Vector3Tuple]; fill: number; glow: [number, number, string] }> = {
   bright: { wall: ["#cfd6d8", "#8f9a9d"], key: ["#fff6ea", 2.4, [-0.4, 1, 1.4]], fill: 1.5, glow: [0.25, 0.3, "rgba(255,255,255,0.9)"] },
@@ -95,7 +96,8 @@ export class StandIn {
     return t;
   }
 
-  render(pose: Pose, mood: Mood, room: Room) {
+  render(pose: Pose, mood: Mood, room: Room, marker: Marker = "#ff00ff") {
+    this.magenta.color.set(marker);
     this.head.matrixAutoUpdate = false;
     this.head.matrix.fromArray(poseMatrix(pose));
     this.head.matrixWorldNeedsUpdate = true;
