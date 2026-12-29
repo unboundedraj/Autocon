@@ -44,6 +44,7 @@ export class Lab {
   readonly cam: MysticCamRenderer;
   private person = new StandIn(VW, VH);
   private raw: RawFace | null = null;
+  private matte = { mask: new Uint8Array(1), w: 1, h: 1 };
   private room: Room | null = null;
   now = 1000;
 
@@ -55,11 +56,12 @@ export class Lab {
     // The stand-in's canvas quacks like a <video>.
     Object.assign(this.person.canvas, { videoWidth: VW, videoHeight: VH, readyState: 4, currentTime: 0 });
     this.cam.faceSource = (vp) => (this.raw ? [labFace(this.raw, vp)] : []);
+    this.cam.personSource = () => this.matte;
     this.select({});
   }
 
   select(s: Partial<Selection>) {
-    this.cam.sel = { ...this.cam.sel, lens: "none", gestures: false, custom: DEFAULT_CUSTOM, ...s };
+    this.cam.sel = { ...this.cam.sel, lens: "none", gestures: false, custom: DEFAULT_CUSTOM, quality: "high", ...s };
   }
 
   /** Extra renders of the same moment without redrawing the person. */
@@ -89,6 +91,8 @@ export class Lab {
   frame(shot: Omit<Shot, "label">, dtMs = 33, tracked?: RawFace, marker?: Marker) {
     const pose = { ...REST, ...shot.pose }, mood = { ...CALM, ...shot.mood }, room = shot.room ?? "bright";
     this.person.render(pose, mood, room, marker);
+    (this.person.canvas as unknown as { currentTime: number }).currentTime++; // a new camera frame
+    if (this.cam.sel.quality !== "low") this.matte = this.person.matte();
     this.raw = tracked ?? rawFace(pose, mood, VW, VH);
     this.now += dtMs;
     this.cam.render(this.video, this.now);

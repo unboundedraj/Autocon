@@ -135,7 +135,31 @@ export class StandIn {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /** Who is where: the person in white, as segmentation would report it. */
+  matte(w = 256, h = 192): { mask: Uint8Array<ArrayBuffer>; w: number; h: number } {
+    const g = this.renderer;
+    const rt = (this.rt ??= new THREE.WebGLRenderTarget(w, h));
+    const bg = this.scene.background, white = this.magenta.color.getHex();
+    this.scene.background = null;
+    this.magenta.color.set("#ffffff");
+    this.scene.overrideMaterial = this.magenta;
+    g.setRenderTarget(rt);
+    g.setClearColor(0, 1);
+    g.clear();
+    g.render(this.scene, this.camera);
+    const px = new Uint8Array(w * h * 4), mask = new Uint8Array(w * h);
+    g.readRenderTargetPixels(rt, 0, 0, w, h, px);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) mask[y * w + x] = px[((h - 1 - y) * w + x) * 4];
+    g.setRenderTarget(null);
+    this.scene.overrideMaterial = null;
+    this.scene.background = bg;
+    this.magenta.color.setHex(white);
+    return { mask, w, h };
+  }
+  private rt: THREE.WebGLRenderTarget | null = null;
+
   dispose() {
+    this.rt?.dispose();
     this.walls.forEach((t) => t.dispose());
     this.renderer.dispose();
     this.renderer.forceContextLoss();

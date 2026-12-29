@@ -13,12 +13,18 @@ import type { CustomSpec } from "../lenses";
 import { Hood } from "./helmets";
 import { KEY_AZIMUTH, RoomLight, buildStudio, lightDir, loadMetalStudio } from "./studio";
 import { AVATARS, type Avatar } from "./avatars";
-import type { Face, Viewport } from "../vision";
+import type { CameraFrame, Face, Viewport } from "../vision";
+import type { LayerInfo } from "../composite";
 
 const FOV = 63; // MediaPipe face-geometry default vertical field of view
 const MAX_FACES = 2;
 const INFLATE = 1.1; // mask extends 10% past the tracked face outline
 const INFLATE_UP = 1.06; // and a little more toward the hairline
+/**
+ * MediaPipe assumes a 63° lens; webcams and phones are nearer 40°, so off to one side it makes the
+ * back of the head swing in too far. This share of that swing is taken back out for the hood.
+ */
+const LENS_FIX = 0.4;
 const HEMI = 0.15, KEY = 1.1, ENV = 0.9, RIM = 0.7; // the environment does most of the lighting
 
 /**
@@ -106,7 +112,14 @@ export class ThreeLayer {
   private maskMat: THREE.Material | null = null;
   private mouthMat: THREE.Material | null = null;
   private pulse = false;
+  /** The current mask has parts that give off light. */
+  private glows = false;
+  /** Meshes left out of the glow pass: they are bright paint, not light. */
+  private noGlow: THREE.Object3D[] = [];
+  /** How to read the last picture; see LayerInfo. */
+  info: LayerInfo = { main: [0, 0, 1, 1], glow: [0, 0, 0, 0], light: { x: 0, y: 1 }, noise: 0, black: [0, 0, 0], balance: [1, 1, 1] };
   private inv = new THREE.Matrix4();
+  private shear = new THREE.Matrix4();
   private chin = new THREE.Vector3();
   private edge = FACE_OVAL.map(() => new THREE.Vector3());
 
@@ -233,6 +246,24 @@ export class ThreeLayer {
     }
     if (oldMat) this.disposeMaterial(oldMat);
     if (oldMouth) this.disposeMaterial(oldMouth);
+    this.findGlow();
+  }
+
+  private findGlow() {
+    this.glows = false;
+    this.noGlow = this.slots.map((s) => s.mouthMesh);
+    const look = (o: THREE.Object3D) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (!m || Array.isArray(m)) return;
+      if ((m as THREE.Material) instanceof THREE.MeshBasicMaterial) {
+        if (m.map) this.noGlow.push(o); // painted blush
+        else this.glows = true;
+      } else if (m.emissive && m.emissive.getHex() && m.emissiveIntensity > 0.3) this.glows = true;
+    };
+    for (const s of this.slots) {
+      if (this.maskMat) look(s.maskMesh);
+      s.headwear?.traverse(look);
+    }
   }
 
   private useEnvironment() {
@@ -240,8 +271,8 @@ export class ThreeLayer {
   }
 
   /** Light the mask like the room: level, colour cast and direction. */
-  private light(video: HTMLVideoElement, face: Face | undefined, t: number) {
-    const vw = video.videoWidth, vh = video.videoHeight;
+  private light(video: CameraFrame, face: Face | undefined, t: number) {
+    const vw = video.width, vh = video.height;
     let box = null;
     if (face) {
       const n = face.norm;
@@ -249,10 +280,15 @@ export class ThreeLayer {
       const y0 = Math.max(0, n[10].y), y1 = Math.min(1, n[152].y);
       box = { x: x0 * vw, y: y0 * vh, w: (x1 - x0) * vw, h: (y1 - y0) * vh };
     }
-    const L = this.room.update(video, box, t);
+    const L = this.room.update(video.image, vw, vh, box, t);
     lightDir(L.azimuth, L.elevation, this.key.position);
     this.key.color.setRGB(...L.tint);
     this.hemi.color.setRGB(...L.tint);
+    this.info.light = { x: this.key.position.x, y: this.key.position.y };
+    this.info.noise = L.noise;
+    this.info.black = L.tint.map((v) => v * L.black);
+    // The lights already carry most of the cast; reflections don't, so finish it here.
+    this.info.balance = L.tint.map((v) => 1 + (v - 1) * 0.3);
     // Strong side light: more key, less fill, so the far side falls into shade.
     this.key.intensity = KEY * L.exposure * (1 + L.side * 2.6);
     this.hemi.intensity = HEMI * L.exposure;
@@ -276,11 +312,15 @@ export class ThreeLayer {
   }
 
   /** Renders into `this.canvas` at the output size. Returns false when nothing was drawn. */
-  render(video: HTMLVideoElement, faces: Face[], vp: Viewport, t: number): boolean {
-    const vw = video.videoWidth, vh = video.videoHeight;
+  render(video: CameraFrame, faces: Face[], vp: Viewport, t: number, glow = true): boolean {
+    const vw = video.width, vh = video.height;
     if (!vw || !vh || !this.fxId) return false;
     const W = vp.w, H = vp.h;
-    if (this.canvas.width !== W || this.canvas.height !== H) this.renderer.setSize(W, H, false);
+    // Glowing parts are drawn again on their own, in a quarter-size strip under the picture.
+    const strip = glow && this.glows, gw = Math.ceil(W / 4), gh = strip ? Math.ceil(H / 4) : 0;
+    if (this.canvas.width !== W || this.canvas.height !== H + gh) this.renderer.setSize(W, H + gh, false);
+    this.info.main = [0, gh / (H + gh), 1, H / (H + gh)];
+    this.info.glow = strip ? [0, 0, gw / W, gh / (H + gh)] : [0, 0, 0, 0];
 
     const cx = vp.crop.x * vw, cy = vp.crop.y * vh, cw = vp.crop.w * vw, ch = vp.crop.h * vh;
     this.camera.aspect = vw / vh;
@@ -301,6 +341,10 @@ export class ThreeLayer {
 
       if (f.matrix) {
         s.anchor.matrix.fromArray(f.matrix);
+        if (s.hood) {
+          const [x, y, z] = [f.matrix[12], f.matrix[13], f.matrix[14]], kx = (LENS_FIX * x) / -z, ky = (LENS_FIX * y) / -z;
+          s.anchor.matrix.premultiply(this.shear.set(1, 0, -kx, kx * z, 0, 1, -ky, ky * z, 0, 0, 1, 0, 0, 0, 0, 1));
+        }
         s.anchor.matrixWorldNeedsUpdate = true;
       }
       s.avatar?.update(f.expr, t);
@@ -368,7 +412,22 @@ export class ThreeLayer {
     const r = this.renderer;
     r.setRenderTarget(null);
     r.clear(true, true, true);
+    r.setViewport(0, gh, W, H);
     r.render(this.scene, this.camera);
+    if (strip) {
+      // No light at all: only what shines by itself is left, still hidden by whatever is in front.
+      const lit = [this.key, this.hemi, this.rim];
+      const was = lit.map((l) => l.intensity), env = this.scene.environmentIntensity;
+      const shown = this.noGlow.filter((o) => o.visible);
+      lit.forEach((l) => (l.intensity = 0));
+      shown.forEach((o) => (o.visible = false));
+      this.scene.environmentIntensity = 0;
+      r.setViewport(0, 0, gw, gh);
+      r.render(this.scene, this.camera);
+      lit.forEach((l, i) => (l.intensity = was[i]));
+      shown.forEach((o) => (o.visible = true));
+      this.scene.environmentIntensity = env;
+    }
     return true;
   }
 

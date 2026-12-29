@@ -2,7 +2,7 @@
 
 export const MAX_WARPS = 10;
 
-const COMMON = /* glsl */ `#version 300 es
+export const COMMON = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 outColor;
@@ -13,7 +13,7 @@ float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32)
 `;
 
 // Maps output uv → camera texture uv (cover-crop + optional mirror).
-const CAMERA_MAP = /* glsl */ `
+export const CAMERA_MAP = /* glsl */ `
 uniform vec4 u_crop;   // x, y offset and w, h size of the visible window, normalised to the camera frame
 uniform float u_mirror;
 vec2 camUv(vec2 uv) {

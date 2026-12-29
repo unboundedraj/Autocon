@@ -8,8 +8,9 @@ import { BACKGROUND_FS, BEHIND_FS, BLUR_FS, COPY_FS, MAX_WARPS, MOSAIC_FS, OVERL
 import { buildFilterShader, FILTERS_BY_ID } from "./filters";
 import { DEFAULT_CUSTOM, LENSES_BY_ID, type CustomSpec } from "./lenses";
 import { BACKGROUNDS_BY_ID } from "./backgrounds";
-import { FaceTracker, HandTracker, Segmenter, type Face, type Hand, type Viewport } from "./vision";
+import { FaceTracker, HandTracker, Segmenter, type CameraFrame, type Face, type Hand, type Viewport } from "./vision";
 import { GestureFx } from "./effects";
+import { MaskCompositor, type QualityLevel } from "./composite";
 import type { ThreeLayer } from "./three/layer";
 
 export type ModelStatus = "idle" | "loading" | "ready" | "error";
@@ -35,7 +36,11 @@ export type Selection = {
   hood: boolean; // cover hair and ears too
   gestures: boolean; // hand-gesture effects
   custom: CustomSpec; // colours and pattern of the custom mask
+  /** How richly the mask is blended into the picture. "auto" steps down when frames take too long. */
+  quality: Quality;
 };
+export const QUALITIES = ["auto", "high", "low"] as const;
+export type Quality = (typeof QUALITIES)[number];
 
 export class MysticCamRenderer {
   readonly output: HTMLCanvasElement;
@@ -75,18 +80,28 @@ export class MysticCamRenderer {
   private layerPromise: Promise<void> | null = null;
 
   private broken = new Set<string>();
+  private compositor: MaskCompositor;
+  private plainCutOut = false;
+  private autoLevel: QualityLevel = 2;
+  private pace = { last: 0, ms: 0, age: 0, before: 0, settled: false };
+  private count = 0;
+  private frame: CameraFrame = { image: document.createElement("canvas"), width: 0, height: 0, time: -1 };
+  private frameCtx = this.frame.image.getContext("2d", { alpha: false })!;
 
   mirror = true;
-  sel: Selection = { lens: "none", filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: false, gestures: true, custom: DEFAULT_CUSTOM };
+  sel: Selection = { lens: "none", filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: false, gestures: true, custom: DEFAULT_CUSTOM, quality: "auto" };
   status: RendererStatus = { face: "idle", segmentation: "idle", effects3d: "idle", hands: "idle", faces: 0, shielded: false };
   onStatus?: (s: RendererStatus) => void;
   /** Stands in for the face tracker (used by the lab). */
   faceSource?: (vp: Viewport) => Face[];
+  /** Stands in for person segmentation (used by the lab). */
+  personSource?: () => { mask: Uint8Array; w: number; h: number };
 
   constructor(output: HTMLCanvasElement) {
     this.output = output;
     this.ctx = output.getContext("2d")!;
     this.g = new GL(this.glCanvas);
+    this.compositor = new MaskCompositor(this.g);
     this.videoTex = this.g.texture();
     this.segTex = this.g.texture();
     this.faceMaskTex = this.g.texture();
@@ -201,15 +216,55 @@ export class MysticCamRenderer {
     if (this.status.hands === "error") this.setStatus({ hands: "idle", error: undefined });
   }
 
+  /** Current effect level: 2 is everything, 0 is the plain cut-out. */
+  get level(): QualityLevel {
+    return this.sel.quality === "high" ? 2 : this.sel.quality === "low" ? 0 : this.autoLevel;
+  }
+
+  /**
+   * Auto quality: below about 27 fps for two seconds, drop the most expensive effects first. If a
+   * step brings no real gain, something else is slow (usually face tracking), so it is undone.
+   */
+  private watchPace(now: number) {
+    const p = this.pace, dt = now - p.last;
+    p.last = now;
+    if (this.sel.quality !== "auto" || dt <= 0 || dt > 250) return; // paused, hidden or just started
+    p.ms = p.ms ? p.ms + (dt - p.ms) * 0.05 : dt;
+    p.age += dt;
+    if (p.age < 3000) return;
+    if (p.before) {
+      if (p.ms > p.before * 0.92) {
+        this.autoLevel = (this.autoLevel + 1) as QualityLevel;
+        p.settled = true;
+      }
+      p.before = p.age = 0;
+    } else if (!p.settled && p.ms > 37 && this.autoLevel > 0) {
+      p.before = p.ms;
+      p.ms = p.age = 0;
+      this.autoLevel = (this.autoLevel - 1) as QualityLevel;
+    }
+  }
+
   /** Resolves once everything the 3D layer loads in the background has arrived. */
   async whenSettled(): Promise<void> {
     await this.layerPromise;
     await this.layer?.settled;
   }
 
-  private viewport(video: HTMLVideoElement): Viewport {
+  private refreshPerson(video: CameraFrame) {
+    if (this.personSource) {
+      const p = this.personSource();
+      this.g.uploadMask(this.segTex, p.mask, p.w, p.h);
+      this.hasMask = true;
+    } else if (this.segmenter?.update(video) && this.segmenter.mask) {
+      this.g.uploadMask(this.segTex, this.segmenter.mask, this.segmenter.maskW, this.segmenter.maskH);
+      this.hasMask = true;
+    }
+  }
+
+  private viewport(video: CameraFrame): Viewport {
     const W = this.output.width, H = this.output.height;
-    const va = video.videoWidth / video.videoHeight;
+    const va = video.width / video.height;
     const ca = W / H;
     const crop = va > ca
       ? { w: ca / va, h: 1, x: (1 - ca / va) / 2, y: 0 }
@@ -217,9 +272,26 @@ export class MysticCamRenderer {
     return { w: W, h: H, crop, mirror: this.mirror };
   }
 
-  render(video: HTMLVideoElement, now: number) {
-    if (video.readyState < 2 || !video.videoWidth) return;
+  /** Freeze the current camera frame; see CameraFrame. */
+  private freeze(video: HTMLVideoElement): CameraFrame {
+    const f = this.frame, w = video.videoWidth, h = video.videoHeight;
+    if (f.width === w && f.height === h && f.time === video.currentTime) return f;
+    if (f.width !== w || f.height !== h) {
+      f.image.width = f.width = w;
+      f.image.height = f.height = h;
+    }
+    f.time = video.currentTime;
+    this.frameCtx.drawImage(video, 0, 0, w, h);
+    return f;
+  }
+
+  render(source: HTMLVideoElement, now: number) {
+    if (source.readyState < 2 || !source.videoWidth) return;
+    const video = this.freeze(source);
     const t = now / 1000;
+    this.count++;
+    this.watchPace(now);
+    const level = this.level;
 
     const W = this.output.width, H = this.output.height;
     const vp = this.viewport(video);
@@ -249,7 +321,7 @@ export class MysticCamRenderer {
 
     const g = this.g;
     const crop = [vp.crop.x, vp.crop.y, vp.crop.w, vp.crop.h];
-    g.upload(this.videoTex, video);
+    g.upload(this.videoTex, video.image);
 
     // ---- pass 1: crop + mirror
     g.draw(g.program("source", SOURCE_FS), this.A, { u_video: this.videoTex }, {
@@ -264,11 +336,11 @@ export class MysticCamRenderer {
     const bgOn = bg.mode !== 0 && !(bg.mode === 4 && !this.hasBgImage);
     if (bgOn || this.fx.needsMask) {
       if (this.status.segmentation !== "error") this.ensureSegmenter();
-      if (this.segmenter?.update(video) && this.segmenter.mask) {
-        g.uploadMask(this.segTex, this.segmenter.mask, this.segmenter.maskW, this.segmenter.maskH);
-        this.hasMask = true;
-      }
-    }
+      this.refreshPerson(video);
+    } else if (lens.fx && level === 2 && (this.personSource || this.segmenter)) {
+      // The shadow is soft, so an occasional update of the person mask is enough.
+      if (this.personSource || !this.hasMask || this.count % 12 === 0) this.refreshPerson(video);
+    } else this.hasMask = false;
 
     // ---- background
     if (bgOn) {
@@ -310,12 +382,22 @@ export class MysticCamRenderer {
       if (this.status.effects3d !== "error") this.ensureLayer();
       if (this.layer) {
         this.layer.setEffect(lens.fx, this.sel.hood && !lens.helmet, this.sel.custom);
-        if (faces.length && this.layer.render(video, faces, vp, t)) {
+        if (faces.length && this.layer.render(video, faces, vp, t, level > 0 && !this.plainCutOut)) {
           g.upload(this.overlayTex, this.layer.canvas);
           const out = other();
-          g.draw(g.program("overlay", OVERLAY_FS), out, { u_src: cur.tex, u_overlay: this.overlayTex }, {
-            u_res: [W, H], u_mirror: this.mirror ? 1 : 0,
-          });
+          try {
+            if (this.plainCutOut) throw null;
+            this.compositor.draw(out, cur.tex, this.overlayTex, level === 2 && this.hasMask ? this.segTex : null, faces, vp, video.width, t, this.layer.info, level);
+          } catch (e) {
+            // A driver that rejects the shaders still gets a fully covering mask, just less blended.
+            if (e) console.error(e);
+            if (!this.plainCutOut) {
+              this.plainCutOut = true;
+              this.layer.render(video, faces, vp, t, false);
+              g.upload(this.overlayTex, this.layer.canvas);
+            }
+            g.draw(g.program("overlay", OVERLAY_FS), out, { u_src: cur.tex, u_overlay: this.overlayTex }, { u_res: [W, H], u_mirror: this.mirror ? 1 : 0 });
+          }
           cur = out;
           covered = true;
         }

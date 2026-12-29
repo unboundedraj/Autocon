@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Download,
   Flashlight,
+  Gauge,
   FlashlightOff,
   Grid3x3,
   Hand,
@@ -28,7 +29,7 @@ import {
   Video,
   X,
 } from "lucide-react";
-import { MysticCamRenderer, type RendererStatus, type Selection } from "@/engines/camera/renderer";
+import { MysticCamRenderer, QUALITIES, type RendererStatus, type Selection } from "@/engines/camera/renderer";
 import { CUSTOM_PATTERNS, DEFAULT_CUSTOM, DEFAULT_LENS, LENSES, LENSES_BY_ID, type CustomPattern } from "@/engines/camera/lenses";
 import { FILTERS, FILTERS_BY_ID } from "@/engines/camera/filters";
 import { BACKGROUNDS, BACKGROUNDS_BY_ID } from "@/engines/camera/backgrounds";
@@ -55,7 +56,7 @@ const pipSupported = () =>
   !!docPiP() || (typeof document !== "undefined" && (document.pictureInPictureEnabled || "webkitSetPresentationMode" in HTMLVideoElement.prototype));
 const TAB_ORDER: Tab[] = ["lenses", "filters", "backgrounds"];
 const START_SEL: Selection = {
-  lens: DEFAULT_LENS, filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: false, gestures: true, custom: DEFAULT_CUSTOM,
+  lens: DEFAULT_LENS, filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: false, gestures: true, custom: DEFAULT_CUSTOM, quality: "auto",
 };
 /** What the reset button returns to: like the start, but with no mask. */
 const RESET_SEL: Selection = { ...START_SEL, lens: "none" };
@@ -778,6 +779,20 @@ export default function MysticCam() {
             </button>
             <button type="button" className="cam-btn" onClick={() => setGrid((g) => !g)} aria-pressed={grid} aria-label="Grid lines">
               <Grid3x3 className="size-4" strokeWidth={2.5} />
+            </button>
+            <button
+              type="button"
+              className="cam-btn"
+              onClick={() => {
+                const quality = QUALITIES[(QUALITIES.indexOf(sel.quality) + 1) % QUALITIES.length];
+                setSel((s) => ({ ...s, quality }));
+                showToast(`Quality: ${quality}`);
+              }}
+              aria-label={`Mask quality: ${sel.quality}`}
+              title={`Mask quality: ${sel.quality} (auto, high, low)`}
+            >
+              <Gauge className="size-4" strokeWidth={2.5} />
+              {sel.quality !== "auto" && <span aria-hidden className="absolute -bottom-1 rounded bg-ink px-1 text-[8px] font-bold uppercase text-surface">{sel.quality}</span>}
             </button>
             <button
               type="button"
