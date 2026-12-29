@@ -3,6 +3,7 @@
 // face mesh's UV space so features land in the right place.
 import * as THREE from "three";
 import { CANON_INDICES, CANON_UVS } from "./canonicalFace";
+import type { CustomPattern, CustomSpec } from "../lenses";
 
 const S = 1024;
 
@@ -692,18 +693,6 @@ function fur(x: CanvasRenderingContext2D, bx: CanvasRenderingContext2D, colors: 
   }
 }
 
-/** A cone bent into a curve, for horns and ears. */
-function bentCone(radius: number, height: number, bend: number, mat: THREE.Material, segs = 24) {
-  const g = new THREE.ConeGeometry(radius, height, 24, segs, false);
-  const p = g.getAttribute("position");
-  for (let i = 0; i < p.count; i++) {
-    const t = (p.getY(i) + height / 2) / height; // 0 base … 1 tip
-    p.setZ(i, p.getZ(i) - bend * t * t * height);
-  }
-  g.computeVertexNormals();
-  return new THREE.Mesh(g, mat);
-}
-
 const fox: MaskDef = {
   hood: "same",
   hoodColor: "#c8581d",
@@ -818,71 +807,6 @@ const skull: MaskDef = {
       x.stroke();
     }
     return new THREE.MeshStandardMaterial({ color: "#ffffff", map: tex(c, true), roughness: 0.75, bumpMap: tex(b), bumpScale: 2 });
-  },
-};
-
-const dragon: MaskDef = {
-  hood: "same",
-  hoodColor: "#1f5135",
-  pulse: true,
-  mouth: { kind: "tongue", tongue: "#8b1d2c", forked: true, teeth: "#f5f0dc" },
-  material: () => {
-    const [c, x] = canvas("#1f5135");
-    const [b, bx] = sculptCanvas(1.3);
-    // Overlapping scales, rows offset like roof tiles
-    const R = 18;
-    for (let row = 0; row * R * 0.9 < S + R; row++) {
-      for (let col = -1; col * R * 2 < S + R; col++) {
-        const px = col * R * 2 + (row % 2) * R, py = row * R * 0.9;
-        const g = x.createRadialGradient(px, py - R * 0.3, 2, px, py, R);
-        const tone = seeded(row * 97 + col);
-        g.addColorStop(0, tone < 0.5 ? "#4fae6b" : "#3c9a7c");
-        g.addColorStop(0.75, "#1f5135");
-        g.addColorStop(1, "#0d2a1a");
-        x.fillStyle = g;
-        x.beginPath(); x.arc(px, py, R, 0, Math.PI); x.fill();
-        const gb = bx.createRadialGradient(px, py - R * 0.3, 2, px, py, R);
-        gb.addColorStop(0, "rgba(255,255,255,0.45)");
-        gb.addColorStop(1, "rgba(0,0,0,0.45)");
-        bx.fillStyle = gb;
-        bx.beginPath(); bx.arc(px, py, R, 0, Math.PI); bx.fill();
-      }
-    }
-    cavity(x, "0,0,0", 1.2);
-    // Heavy brow ridges
-    soft(bx, 10, () => { polyline(bx, BROW_A, "rgba(255,255,255,0.9)", 46); polyline(bx, BROW_B, "rgba(255,255,255,0.9)", 46); });
-    soft(x, 8, () => { polyline(x, BROW_A, "rgba(12,40,24,0.8)", 30); polyline(x, BROW_B, "rgba(12,40,24,0.8)", 30); });
-    // Nostril slits
-    x.fillStyle = "#050f08";
-    for (const i of [98, 327]) { const p = uv(i); x.beginPath(); x.ellipse(p[0], p[1], 12, 5, i === 98 ? 0.5 : -0.5, 0, Math.PI * 2); x.fill(); }
-    lipLine(x, "#0a1f12", 6);
-    // Glowing slit eyes (emissive)
-    const [e, ex] = canvas("#000000");
-    for (const eye of [EYE_A, EYE_B]) {
-      const c0 = centroid(eye);
-      ex.save();
-      ex.shadowColor = "#facc15";
-      ex.shadowBlur = 18;
-      ex.fillStyle = "#fbbf24";
-      ex.beginPath(); ex.ellipse(c0[0], c0[1], 30, 15, 0, 0, Math.PI * 2); ex.fill();
-      ex.restore();
-      ex.fillStyle = "#000";
-      ex.beginPath(); ex.ellipse(c0[0], c0[1], 4, 14, 0, 0, Math.PI * 2); ex.fill();
-    }
-    return new THREE.MeshPhysicalMaterial({ color: "#ffffff", map: tex(c, true), roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.3, bumpMap: tex(b), bumpScale: 2.2, emissive: "#ffffff", emissiveMap: tex(e, true), emissiveIntensity: 1.6 });
-  },
-  extras: () => {
-    const root = new THREE.Group();
-    const ridge = new THREE.MeshStandardMaterial({ color: "#14301f", roughness: 0.6 });
-    // Spines down the back of the head
-    for (let k = 0; k < 6; k++) {
-      const sp = bentCone(0.9 - k * 0.06, 3.4 - k * 0.25, 0.4, ridge);
-      const a = 0.55 + k * 0.32;
-      sp.position.set(0, 3.2 + Math.cos(a) * 14, -3.6 - Math.sin(a) * 11.8);
-      sp.rotation.x = -a;
-      root.add(sp);
-    }
-    return root;
   },
 };
 
@@ -1112,9 +1036,152 @@ const totem: MaskDef = {
 export const MASKS: Record<string, MaskDef> = {
   chrome, gilded, porcelain, marble, carbon, lava, crystal, hologram, bronze, wood,
   obsidian, jade, rosegold, ice, neon,
-  fox, skull, dragon, alien,
+  fox, skull, alien,
   volto, noh, kumadori, totem,
 };
+
+// ---------------------------------------------------------------- custom mask
+
+/** Darken (k < 0) or lighten (k > 0) a #rrggbb colour. */
+function shade(hex: string, k: number) {
+  const n = parseInt(hex.slice(1), 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k));
+  return `rgb(${c.join(",")})`;
+}
+
+function star(x: CanvasRenderingContext2D, cx: number, cy: number, r: number, rot: number) {
+  x.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const a = rot - Math.PI / 2 + (k * Math.PI) / 5, rr = k % 2 ? r * 0.42 : r;
+    x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+  }
+  x.closePath();
+  x.fill();
+}
+
+/** Paints a repeating pattern over the whole face texture in one colour. */
+function paintPattern(x: CanvasRenderingContext2D, pattern: CustomPattern, col: string) {
+  x.save();
+  x.fillStyle = x.strokeStyle = col;
+  x.lineCap = x.lineJoin = "round";
+  switch (pattern) {
+    case "stripes":
+      x.lineWidth = 30;
+      for (let k = -S; k < S * 2; k += 78) { x.beginPath(); x.moveTo(k, 0); x.lineTo(k + S * 0.6, S); x.stroke(); }
+      break;
+    case "dots":
+      for (let r = 0, yy = 30; yy < S + 40; yy += 62, r++) {
+        for (let xx = r % 2 ? 31 : 0; xx < S + 40; xx += 62) { x.beginPath(); x.arc(xx, yy, 15, 0, Math.PI * 2); x.fill(); }
+      }
+      break;
+    case "checks":
+      for (let yy = 0; yy < S; yy += 64) for (let xx = (yy / 64) % 2 ? 64 : 0; xx < S; xx += 128) x.fillRect(xx, yy, 64, 64);
+      break;
+    case "zigzag":
+      x.lineWidth = 16;
+      for (let yy = 20; yy < S + 40; yy += 72) {
+        x.beginPath();
+        for (let xx = 0, k = 0; xx <= S + 40; xx += 36, k++) x.lineTo(xx, yy + (k % 2 ? 26 : 0));
+        x.stroke();
+      }
+      break;
+    case "camo":
+      for (let k = 0; k < 70; k++) {
+        const cx = seeded(k + 6100) * S, cy = seeded(k + 6200) * S, r = 30 + seeded(k + 6300) * 50;
+        x.beginPath();
+        for (let a = 0; a < 12; a++) {
+          const rr = r * (0.6 + seeded(k * 17 + a) * 0.6), ang = (a / 12) * Math.PI * 2;
+          x.lineTo(cx + Math.cos(ang) * rr * 1.4, cy + Math.sin(ang) * rr);
+        }
+        x.closePath();
+        x.fill();
+      }
+      break;
+    case "tiger":
+      // Tapering stripes sweeping in from both sides of the face.
+      for (let yy = 60; yy < S; yy += 70) {
+        for (const d of [-1, 1]) {
+          const x0 = d < 0 ? -10 : S + 10, len = 330 + seeded(yy + (d > 0 ? 7 : 0)) * 150, w = 20 + seeded(yy * 3) * 14;
+          const bend = (seeded(yy * 5 + d) - 0.5) * 80;
+          x.beginPath();
+          x.moveTo(x0, yy - w);
+          x.quadraticCurveTo(x0 - d * len * 0.5, yy - w * 0.5 + bend, x0 - d * len, yy + bend * 0.6);
+          x.quadraticCurveTo(x0 - d * len * 0.5, yy + w * 0.5 + bend, x0, yy + w);
+          x.closePath();
+          x.fill();
+        }
+      }
+      break;
+    case "hexagons": {
+      const r = 38, w = r * Math.sqrt(3);
+      x.lineWidth = 7;
+      for (let row = 0, yy = 0; yy < S + r; yy += r * 1.5, row++) {
+        for (let xx = row % 2 ? w / 2 : 0; xx < S + w; xx += w) {
+          x.beginPath();
+          for (let k = 0; k < 6; k++) x.lineTo(xx + Math.cos(Math.PI / 6 + (k * Math.PI) / 3) * r, yy + Math.sin(Math.PI / 6 + (k * Math.PI) / 3) * r);
+          x.closePath();
+          x.stroke();
+        }
+      }
+      break;
+    }
+    case "scales": {
+      const r = 34;
+      x.lineWidth = 6;
+      for (let row = 0, yy = 0; yy < S + r; yy += r * 0.9, row++) {
+        for (let xx = row % 2 ? r : 0; xx < S + r; xx += r * 2) { x.beginPath(); x.arc(xx, yy, r, 0, Math.PI); x.stroke(); }
+      }
+      break;
+    }
+    case "stars":
+      for (let r = 0, yy = 40; yy < S + 40; yy += 96, r++) {
+        for (let xx = r % 2 ? 48 : 0; xx < S + 40; xx += 96) star(x, xx, yy, 22, seeded(r * 31 + xx) * 0.6);
+      }
+      break;
+    case "swirls":
+      x.lineWidth = 8;
+      for (let r = 0, yy = 50; yy < S + 50; yy += 110, r++) {
+        for (let xx = r % 2 ? 55 : 0; xx < S + 50; xx += 110) {
+          x.beginPath();
+          for (let t = 0; t <= Math.PI * 4; t += 0.15) {
+            const rr = (t / (Math.PI * 4)) * 40;
+            x.lineTo(xx + Math.cos(t + r) * rr, yy + Math.sin(t + r) * rr);
+          }
+          x.stroke();
+        }
+      }
+      break;
+    case "solid":
+      break;
+  }
+  x.restore();
+}
+
+let customRelief: HTMLCanvasElement | undefined;
+
+/** A mask in your own colours: base colour plus a pattern in a second colour, on the sculpted face. */
+export function customMask(spec: CustomSpec): MaskDef {
+  return {
+    hood: "same",
+    hoodColor: spec.base,
+    mouth: TONGUE,
+    material: () => {
+      const [c, x] = canvas(spec.base);
+      paintPattern(x, spec.pattern, spec.ink);
+      // Features read whatever the colours: shaded sockets and folds, a darker lip line.
+      cavity(x, "0,0,0", 0.9);
+      sockets(x, shade(spec.base, -0.55), 1.6, 22);
+      lipLine(x, shade(spec.base, -0.6), 5);
+      // The pattern is slightly raised, like printed enamel. The face relief is cached so
+      // dragging a colour picker doesn't redo its blurs on every change.
+      customRelief ??= sculptCanvas(1.1)[0];
+      const [b, bx] = canvas("#808080");
+      bx.drawImage(customRelief, 0, 0);
+      paintPattern(bx, spec.pattern, "rgba(255,255,255,0.45)");
+      return new THREE.MeshPhysicalMaterial({ color: "#ffffff", map: tex(c, true), roughness: 0.32, clearcoat: 0.7, clearcoatRoughness: 0.15, bumpMap: tex(b), bumpScale: 1.5 });
+    },
+  };
+}
 
 // ---------------------------------------------------------------- mouth inside
 

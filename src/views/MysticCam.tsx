@@ -29,7 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { MysticCamRenderer, type RendererStatus, type Selection } from "@/engines/camera/renderer";
-import { DEFAULT_LENS, LENSES, LENSES_BY_ID } from "@/engines/camera/lenses";
+import { CUSTOM_PATTERNS, DEFAULT_CUSTOM, DEFAULT_LENS, LENSES, LENSES_BY_ID, type CustomPattern } from "@/engines/camera/lenses";
 import { FILTERS, FILTERS_BY_ID } from "@/engines/camera/filters";
 import { BACKGROUNDS, BACKGROUNDS_BY_ID } from "@/engines/camera/backgrounds";
 import { FX_TITLE, GESTURE_GUIDE } from "@/engines/camera/effects";
@@ -55,7 +55,7 @@ const pipSupported = () =>
   !!docPiP() || (typeof document !== "undefined" && (document.pictureInPictureEnabled || "webkitSetPresentationMode" in HTMLVideoElement.prototype));
 const TAB_ORDER: Tab[] = ["lenses", "filters", "backgrounds"];
 const START_SEL: Selection = {
-  lens: DEFAULT_LENS, filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true, gestures: true,
+  lens: DEFAULT_LENS, filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: false, gestures: true, custom: DEFAULT_CUSTOM,
 };
 /** What the reset button returns to: like the start, but with no mask. */
 const RESET_SEL: Selection = { ...START_SEL, lens: "none" };
@@ -834,7 +834,7 @@ export default function MysticCam() {
 
         {/* selection toast */}
         {guide && cam === "live" && (
-          <div className="absolute inset-x-3 bottom-[230px] mx-auto max-w-sm animate-pop-in rounded-xl border-2 border-ink bg-surface/95 p-3 text-ink shadow-pop-sm">
+          <div className="absolute bottom-[230px] right-3 w-[min(22rem,calc(100%-1.5rem))] animate-pop-in rounded-xl border-2 border-ink bg-surface/95 p-3 text-ink shadow-pop-sm">
             <div className="flex items-center justify-between">
               <p className="font-display text-t20 uppercase tracking-wide">Try a gesture</p>
               <button type="button" onClick={() => setGuide(false)} aria-label="Close gesture guide" className="grid size-7 place-items-center rounded-full hover:bg-ink/10">
@@ -987,6 +987,43 @@ export default function MysticCam() {
             onStep={(d) => cycle(tab, d)}
             label={tabs.find((t) => t.id === tab)!.label}
           />
+          {tab === "lenses" && sel.lens === "custom" && (
+            <div className="mx-auto flex max-w-md flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] font-semibold text-surface/80">
+              <label className="flex items-center gap-1.5">
+                Mask
+                <input
+                  type="color"
+                  value={sel.custom.base}
+                  onChange={(e) => setSel((s) => ({ ...s, custom: { ...s.custom, base: e.target.value } }))}
+                  aria-label="Mask colour"
+                  className="size-6 cursor-pointer rounded border-2 border-surface bg-transparent p-0"
+                />
+              </label>
+              <label className="flex items-center gap-1.5">
+                Pattern
+                <select
+                  value={sel.custom.pattern}
+                  onChange={(e) => setSel((s) => ({ ...s, custom: { ...s.custom, pattern: e.target.value as CustomPattern } }))}
+                  className="rounded border-2 border-surface bg-ink px-1 py-0.5 text-[10px] text-surface"
+                >
+                  {CUSTOM_PATTERNS.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5">
+                Pattern colour
+                <input
+                  type="color"
+                  value={sel.custom.ink}
+                  disabled={sel.custom.pattern === "solid"}
+                  onChange={(e) => setSel((s) => ({ ...s, custom: { ...s.custom, ink: e.target.value } }))}
+                  aria-label="Pattern colour"
+                  className="size-6 cursor-pointer rounded border-2 border-surface bg-transparent p-0 disabled:opacity-40"
+                />
+              </label>
+            </div>
+          )}
           {tab === "filters" && filter.adjustable && filter.id !== "none" && (
             <label className="mx-auto flex max-w-[220px] items-center gap-2 text-[10px] font-semibold text-surface/80">
               Strength

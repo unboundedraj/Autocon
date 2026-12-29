@@ -6,7 +6,7 @@
 import { GL, type Target } from "./gl";
 import { BACKGROUND_FS, BEHIND_FS, BLUR_FS, COPY_FS, MAX_WARPS, MOSAIC_FS, OVERLAY_FS, PRIVACY_FS, SOURCE_FS } from "./shaders";
 import { buildFilterShader, FILTERS_BY_ID } from "./filters";
-import { LENSES_BY_ID } from "./lenses";
+import { DEFAULT_CUSTOM, LENSES_BY_ID, type CustomSpec } from "./lenses";
 import { BACKGROUNDS_BY_ID } from "./backgrounds";
 import { FaceTracker, HandTracker, Segmenter, type Face, type Hand, type Viewport } from "./vision";
 import { GestureFx } from "./effects";
@@ -34,6 +34,7 @@ export type Selection = {
   captionY: number; // 0..1 from the top
   hood: boolean; // cover hair and ears too
   gestures: boolean; // hand-gesture effects
+  custom: CustomSpec; // colours and pattern of the custom mask
 };
 
 export class MysticCamRenderer {
@@ -76,7 +77,7 @@ export class MysticCamRenderer {
   private broken = new Set<string>();
 
   mirror = true;
-  sel: Selection = { lens: "none", filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: true, gestures: true };
+  sel: Selection = { lens: "none", filter: "none", background: "none", intensity: 1, caption: "", captionY: 0.68, hood: false, gestures: true, custom: DEFAULT_CUSTOM };
   status: RendererStatus = { face: "idle", segmentation: "idle", effects3d: "idle", hands: "idle", faces: 0, shielded: false };
   onStatus?: (s: RendererStatus) => void;
 
@@ -299,7 +300,7 @@ export class MysticCamRenderer {
     if (lens.fx) {
       if (this.status.effects3d !== "error") this.ensureLayer();
       if (this.layer) {
-        this.layer.setEffect(lens.fx, this.sel.hood && !lens.helmet);
+        this.layer.setEffect(lens.fx, this.sel.hood && !lens.helmet, this.sel.custom);
         if (faces.length && this.layer.render(video, faces, vp, t)) {
           g.upload(this.overlayTex, this.layer.canvas);
           const out = other();

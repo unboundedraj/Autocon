@@ -703,12 +703,6 @@ function starShape(r: number, inner = 0.45, points = 5) {
   s.closePath();
   return s;
 }
-function crescentShape(r: number) {
-  const s = new THREE.Shape();
-  s.absarc(0, 0, r, Math.PI * 0.25, Math.PI * 1.75, false);
-  s.absarc(r * 0.42, 0, r * 0.78, Math.PI * 1.62, Math.PI * 0.38, true);
-  return s;
-}
 function gearShape(r: number, teeth = 10) {
   const s = new THREE.Shape();
   for (let k = 0; k < teeth * 4; k++) {
@@ -727,16 +721,6 @@ const emblem = (shape: THREE.Shape, depth: number, mat: THREE.Material) =>
   new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: depth * 0.4, bevelSize: depth * 0.4, bevelSegments: 3 }), mat);
 const shiny = (color: string, metal = 0) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, metalness: metal, clearcoat: 1, clearcoatRoughness: 0.15 });
 
-/** A band (headband, bandana) hugging the head at height y. */
-function headBand(root: THREE.Group, h: Ellipsoid, y: number, height: number, mat: THREE.Material, grow = 0.5) {
-  const k = Math.sqrt(Math.max(0.05, 1 - ((y - h.c.y) / h.r.y) ** 2));
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.04, 1, 72, 1, true), mat);
-  band.position.set(h.c.x, y, h.c.z);
-  band.scale.set(h.r.x * k + grow, height, h.r.z * k + grow);
-  root.add(band);
-  return h.c.z + h.r.z * k + grow; // front z of the band
-}
-
 /** Cloth tails trailing from the back of a band. */
 function bandTails(root: THREE.Group, h: Ellipsoid, y: number, mat: THREE.Material, side = 0) {
   for (const s of [-1, 1]) {
@@ -748,12 +732,9 @@ function bandTails(root: THREE.Group, h: Ellipsoid, y: number, mat: THREE.Materi
   }
 }
 
-type HairStyle = "spiky" | "sidetail" | "bandana";
-
 type Character = {
   skin: string; skinShade: string; hair: string; hairSheen: string;
   iris: string; irisDark: string; lip: string; lashes: number;
-  hairstyle: HairStyle;
   /** Bigger, anime-style eyes. */
   eyeR?: number;
   freckles?: boolean;
@@ -776,14 +757,6 @@ function buildHair(root: THREE.Group, h: Ellipsoid, st: Character) {
     root.add(m);
     return m;
   };
-  if (st.hairstyle !== "bandana") {
-    // Scalp cap; its front edge forms the hairline above the brows.
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64, 0, Math.PI * 2, 0, Math.PI * 0.45), mat);
-    cap.position.copy(h.c).add(new THREE.Vector3(0, 0.6, -0.6));
-    cap.scale.set(h.r.x + 0.9, h.r.y + 1.2, h.r.z + 0.6);
-    cap.rotation.x = -0.3;
-    root.add(cap);
-  }
   lump(0, h.c.y + 2, h.c.z - 3.5, h.r.x - 0.2, h.r.y * 0.95, h.r.z * 0.85); // back of the head
   const spike = (dir: THREE.Vector3, len: number, r: number, at: THREE.Vector3) => {
     const m = new THREE.Mesh(new THREE.ConeGeometry(r, len, 20), mat);
@@ -791,37 +764,14 @@ function buildHair(root: THREE.Group, h: Ellipsoid, st: Character) {
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
     root.add(m);
   };
-  if (st.hairstyle === "spiky") {
-    // Spikes radiating from the crown and back, plus bangs falling over the forehead.
-    for (let k = 0; k < 15; k++) {
-      const a = -Math.PI * 0.15 + (k / 14) * Math.PI * 1.3; // over the top, from side to side
-      const tilt = -0.55 - rand(k + 10) * 0.5; // lean back
-      const dir = new THREE.Vector3(Math.cos(a), Math.sin(a) * Math.cos(tilt) + 0.2, Math.sin(tilt) * 0.9).normalize();
-      const at = new THREE.Vector3(h.c.x + dir.x * h.r.x * 0.95, h.c.y + 2 + dir.y * h.r.y * 0.92, h.c.z + dir.z * h.r.z * 0.8);
-      spike(dir, 9 + rand(k + 20) * 4, 2.8, at);
-    }
-    // Bangs spiking down over the forehead
-    for (const [x, rz] of [[-4.6, 0.55], [-1.6, 0.2], [1.6, -0.2], [4.6, -0.55]] as const) {
-      const dir = new THREE.Vector3(Math.sin(rz), -1, 0.35).normalize();
-      spike(dir, 5.5, 1.9, new THREE.Vector3(x, 11.6, 7.4));
-    }
-  } else if (st.hairstyle === "sidetail") {
-    lump(0, h.c.y + h.r.y - 2.4, 5.4, 7.8, 2.6, 3.0, -0.6, 0); // bangs
-    for (let k = 0; k < 5; k++) lump(h.r.x + 1.2 + k * 0.5, h.c.y + 5 - k * 3.2, h.c.z - 1.5, 2.6 - k * 0.25, 2.4, 2.6 - k * 0.25); // ponytail
-    const clip = emblem(starShape(2.0), 0.6, shiny("#facc15", 0.6));
-    clip.position.set(h.r.x - 0.6, h.c.y + 6.2, h.c.z + 2.2);
-    clip.rotation.y = 0.9;
-    root.add(clip);
-  } else {
-    // Bandana over the crown, hair tufts sticking out at the sides and back.
-    for (let k = 0; k < 9; k++) {
-      const a = Math.PI * (0.05 + (k / 8) * 0.9);
-      const dir = new THREE.Vector3(-Math.cos(a), -0.35, -Math.sin(a) * 0.6).normalize();
-      spike(dir, 3.6, 1.4, new THREE.Vector3(-Math.cos(a) * (h.r.x - 0.5), h.c.y + 3.5, h.c.z - Math.sin(a) * (h.r.z - 2)));
-    }
-    lump(-3.5, h.c.y + h.r.y - 4.2, 6.2, 2.2, 1.2, 1.4, -0.4, 0.5); // fringe peeking out
-    lump(2.8, h.c.y + h.r.y - 4.4, 6.0, 2.0, 1.1, 1.3, -0.4, -0.4);
+  // Hair under a bandana: tufts sticking out at the sides and back, fringe peeking out.
+  for (let k = 0; k < 9; k++) {
+    const a = Math.PI * (0.05 + (k / 8) * 0.9);
+    const dir = new THREE.Vector3(-Math.cos(a), -0.35, -Math.sin(a) * 0.6).normalize();
+    spike(dir, 3.6, 1.4, new THREE.Vector3(-Math.cos(a) * (h.r.x - 0.5), h.c.y + 3.5, h.c.z - Math.sin(a) * (h.r.z - 2)));
   }
+  lump(-3.5, h.c.y + h.r.y - 4.2, 6.2, 2.2, 1.2, 1.4, -0.4, 0.5); // fringe peeking out
+  lump(2.8, h.c.y + h.r.y - 4.4, 6.0, 2.0, 1.1, 1.3, -0.4, -0.4);
   return mat;
 }
 
@@ -870,48 +820,10 @@ function character(st: Character): Avatar {
   return { root, update: (e) => void rig(e) };
 }
 
-/** Kaze: a young ninja with spiky teal hair and a headband with a crescent-moon plate. */
-const kaze = () => character({
-  skin: "#f1c7a4", skinShade: "#b0705a", hair: "#14b8a6", hairSheen: "#99f6e4", iris: "#2563eb", irisDark: "#1e3a8a",
-  lip: "#c9756e", lashes: 2, hairstyle: "spiky", eyeR: 2.5,
-  extras: (root, h) => {
-    const cloth = skin("#3730a3", { sheen: "#a5b4fc", rough: 0.8 });
-    const fz = headBand(root, h, 8.4, 2.4, cloth, 0.7);
-    const plate = new THREE.Mesh(new RoundedBoxGeometry(6.4, 2.6, 0.6, 3, 0.3), shiny("#cbd5e1", 0.9));
-    plate.position.set(0, 8.4, fz + 0.1);
-    const moon = emblem(crescentShape(0.95), 0.18, shiny("#475569", 0.9));
-    moon.position.set(-0.2, 8.4, fz + 0.45);
-    root.add(plate, moon);
-    bandTails(root, h, 8.4, cloth);
-  },
-});
-
-/** Stella: a magical-girl hero with a lavender side ponytail, star clip and sparkly eyes. */
-const stella = () => character({
-  skin: "#f8d5c0", skinShade: "#c08070", hair: "#b794f4", hairSheen: "#f5d0fe", iris: "#ec4899", irisDark: "#831843",
-  lip: "#e26a8c", lashes: 8, hairstyle: "sidetail", eyeR: 2.75,
-  paint: (p) => {
-    // Tiny painted sparkles under each eye
-    for (const s of [-1, 1]) for (const [dx, dy, r] of [[1.6, -1.4, 0.35], [2.6, -0.6, 0.22]] as const) {
-      p.blob(s * (4.2 + dx), 2.8 + dy, r, r * 0.25, "rgba(255,255,255,0.95)", 0.2);
-      p.blob(s * (4.2 + dx), 2.8 + dy, r * 0.25, r, "rgba(255,255,255,0.95)", 0.2);
-    }
-  },
-  extras: (root, h) => {
-    // A small tiara band with a gem
-    const gold = shiny("#f5c542", 0.8);
-    const fz = headBand(root, h, 9.6, 0.7, gold, 0.6);
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.9, 0), new THREE.MeshPhysicalMaterial({ color: "#f472b6", roughness: 0.05, clearcoat: 1, flatShading: true }));
-    gem.position.set(0, 9.9, fz + 0.4);
-    gem.scale.set(1, 1.3, 0.6);
-    root.add(gem);
-  },
-});
-
 /** Captain Pip: a space-pirate kid with a star bandana, eyepatch, freckles and a gold earring. */
 const pip = () => character({
   skin: "#e3b18e", skinShade: "#9a5e44", hair: "#ea580c", hairSheen: "#fdba74", iris: "#16a34a", irisDark: "#14532d",
-  lip: "#b8655c", lashes: 0, hairstyle: "bandana", freckles: true,
+  lip: "#b8655c", lashes: 0, freckles: true,
   extras: (root, h, bumps) => {
     // Bandana: a cap over the crown with a star on the front and tails at the back
     const map = canvasTex(1024, 512, (x) => {
@@ -1007,58 +919,4 @@ function gizmo(): Avatar {
   };
 }
 
-/** Ronin: a grey samurai cat with a topknot, red headband and a scar over one eye. */
-function ronin(): Avatar {
-  const root = new THREE.Group();
-  const h: Ellipsoid = { c: new THREE.Vector3(0, 2.0, -1.8), r: new THREE.Vector3(12.8, 13.4, 12.4) };
-  const bumps: Bump[] = [
-    { x: -1.9, y: -2.4, rx: 2.4, ry: 2.0, amt: 1.6 }, { x: 1.9, y: -2.4, rx: 2.4, ry: 2.0, amt: 1.6 },
-    { x: -9.5, y: -3, rx: 3.5, ry: 4, amt: 1.0 }, { x: 9.5, y: -3, rx: 3.5, ry: 4, amt: 1.0 },
-    { x: -4.4, y: 6.2, rx: 3, ry: 1.2, amt: 0.6 }, { x: 4.4, y: 6.2, rx: 3, ry: 1.2, amt: 0.6 },
-  ];
-  const map = headTexture(h, "#8d929c", (p) => {
-    for (const sx of [-1, 1]) p.blob(sx * 2.0, -2.6, 2.9, 2.5, "rgba(235,236,240,1)", 0.3);
-    p.blob(0, -5.6, 3.0, 1.8, "rgba(235,236,240,1)", 0.4);
-    for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) p.blob(sx * (9.8 + k * 0.3), 1.6 - k * 1.4, 1.9, 0.32, "rgba(60,64,72,0.85)", 0.4, sx * 0.25);
-    // Scar across the right eye
-    p.blob(-4.4, 3.4, 0.22, 3.2, "rgba(214,120,130,0.95)", 0.25, 0.35);
-    paintAO(p, 4.4, 3.4, 2.7, "rgba(40,44,52,0.3)");
-  });
-  const fur = skin("#8d929c", { map, sheen: "#e5e7eb", bump: 0.4, rough: 0.78 });
-  root.add(headMesh(h, fur, bumps, (q) => { if (q.y < h.c.y) q.x *= 1 + 0.06 * clamp01((h.c.y - q.y) / h.r.y); }));
-  for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(3.4, 5.4, 40, 4), fur);
-    ear.position.set(s * 7.8, 13.0, -2.6);
-    ear.rotation.z = -s * 0.45;
-    ear.scale.z = 0.55;
-    const inner = new THREE.Mesh(new THREE.ConeGeometry(2.2, 3.8, 32), skin("#e9a6b4", { rough: 0.7 }));
-    inner.position.set(0, -0.4, 0.9);
-    inner.scale.z = 0.4;
-    ear.add(inner);
-    root.add(ear);
-  }
-  // Topknot and red hachimaki-style headband
-  const dark = skin("#2b2f36", { sheen: "#6b7280", bump: 0.6, grain: "hair", rough: 0.6 });
-  const knot = new THREE.Mesh(new THREE.SphereGeometry(2.2, 32, 24), dark);
-  knot.position.set(0, h.c.y + h.r.y + 0.6, h.c.z - 2.5);
-  knot.scale.set(1, 0.8, 1.4);
-  const tie = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.35, 12, 32), shiny("#f8fafc"));
-  tie.position.set(0, h.c.y + h.r.y - 0.4, h.c.z - 2.5);
-  tie.rotation.x = Math.PI / 2;
-  root.add(knot, tie);
-  const red = skin("#dc2626", { sheen: "#fecaca", rough: 0.8 });
-  headBand(root, h, 8.8, 2.0, red, 0.6);
-  bandTails(root, h, 8.8, red, 1);
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), skin("#3b3f47", { rough: 0.3, clearcoat: 0.9 }));
-  place(nose, h, bumps, 0, -0.5, -0.35);
-  nose.scale.set(1.15, 0.72, 0.7);
-  root.add(nose);
-  const rig = faceRig(root, h, bumps, {
-    eyeX: 4.4, eyeY: 3.4, eyeR: 2.7, eye: { iris: "#eab308", irisDark: "#713f12", lidMat: fur, lashes: 0, catPupil: true },
-    mouthY: -4.6, mouthW: 1.6, mouth: { tongue: "#f58ca0" },
-    brows: { mat: dark, len: 2.4, thick: 0.45, y: 6.9, tilt: 0.3 },
-  });
-  return { root, update: (e) => void rig(e) };
-}
-
-export const AVATARS: Record<string, () => Avatar> = { gizmo, kaze, stella, ronin, pip, monster, pumpkin, robot };
+export const AVATARS: Record<string, () => Avatar> = { gizmo, pip, monster, pumpkin, robot };

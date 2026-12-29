@@ -59,6 +59,8 @@ type Engine = {
 
 const engines: Engine[] = [
   { id: 1, name: "Engine 1", tone: "primary", description: "Details on the way." },
+  { id: 2, name: "Engine 2", tone: "success", description: "Details on the way." },
+  { id: 3, name: "Engine 3", tone: "danger", description: "Details on the way." },
 ];
 
 const steps = [

@@ -4,14 +4,15 @@
 //         face mesh. Eyes are sealed with extra triangles; the mouth is sealed too, or
 //         filled with an opaque painted mouth (teeth, tongue) that opens with yours.
 //         The mesh is inflated past the face outline so fast motion doesn't expose skin.
-// Pass 2 (perspective, cm): head-tracked hood / helmets from MediaPipe's facial
+// Pass 2 (perspective, cm): head-tracked hood / characters from MediaPipe's facial
 //         transformation matrix, with an invisible head occluder for correct depth.
 // Renders the visible crop of the *unmirrored* frame; mirroring happens at composite.
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { CANON_INDICES, CANON_POSITIONS, CANON_UVS } from "./canonicalFace";
-import { EYE_A, EYE_B, FACE_OVAL, LIPS_INNER, MASKS, hoodMaterial, mouthMaterial } from "./masks";
-import { HELMETS, buildHood } from "./helmets";
+import { EYE_A, EYE_B, FACE_OVAL, LIPS_INNER, MASKS, customMask, hoodMaterial, mouthMaterial } from "./masks";
+import type { CustomSpec } from "../lenses";
+import { buildHood } from "./helmets";
 import { AVATARS, type Avatar } from "./avatars";
 import type { Face, Viewport } from "../vision";
 
@@ -84,6 +85,7 @@ export class ThreeLayer {
   private windingChecked = false;
   private fxId = "";
   private hood = true;
+  private custom: CustomSpec | null = null;
   private maskMat: THREE.Material | null = null;
   private mouthMat: THREE.Material | null = null;
   private pulse = false;
@@ -185,13 +187,14 @@ export class ThreeLayer {
     });
   }
 
-  /** Select a mask or helmet by id, and whether the hood covers hair and ears. */
-  setEffect(id: string, hood: boolean) {
-    if (id === this.fxId && hood === this.hood) return;
+  /** Select a mask or character by id, and whether the hood covers hair and ears. */
+  setEffect(id: string, hood: boolean, custom?: CustomSpec) {
+    const sameCustom = id !== "custom" || custom === this.custom;
+    if (id === this.fxId && hood === this.hood && sameCustom) return;
     this.fxId = id;
     this.hood = hood;
-    const mask = MASKS[id];
-    const helmet = HELMETS[id];
+    this.custom = custom ?? null;
+    const mask = id === "custom" && custom ? customMask(custom) : MASKS[id];
     const avatar = AVATARS[id];
 
     const oldMat = this.maskMat;
@@ -214,8 +217,7 @@ export class ThreeLayer {
       if (avatar) {
         s.avatar = avatar();
         s.headwear = s.avatar.root;
-      } else if (helmet) s.headwear = helmet();
-      else if (mask && (hood || mask.extras)) {
+      } else if (mask && (hood || mask.extras)) {
         const g = new THREE.Group();
         if (hood) g.add(buildHood(hoodMaterial(mask, this.maskMat!)));
         if (mask.extras) g.add(mask.extras());

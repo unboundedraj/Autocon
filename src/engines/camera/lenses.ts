@@ -4,17 +4,17 @@
 export type Lens = {
   id: string;
   name: string;
-  /** Chip visual: CSS background, or an emoji for helmets. */
+  /** Chip visual: CSS background, or an emoji. */
   swatch?: string;
   emoji?: string;
   needsFace: boolean;
   /** Promises full face coverage (enables the privacy shield). */
   cover: boolean;
-  /** 3D effect id: a mask in three/masks.ts, a helmet in three/helmets.ts or a character in three/avatars.ts. */
+  /** 3D effect id: a mask in three/masks.ts or a character in three/avatars.ts. */
   fx?: string;
   /** Pixelate the face instead of drawing a mask. */
   mosaic?: boolean;
-  /** Helmets and character heads cover hair by themselves; the hood toggle doesn't apply. */
+  /** Character heads cover hair by themselves; the hood toggle doesn't apply. */
   helmet?: boolean;
 };
 
@@ -27,6 +27,7 @@ export const LENSES: Lens[] = [
   mask("marble", "Marble", "linear-gradient(135deg,#f5f5f4 40%,#a8a29e 45%,#f5f5f4 50%,#d6d3d1)"),
   mask("carbon", "Carbon", "linear-gradient(90deg,#0a0a0a 35%,#22d3ee 50%,#0a0a0a 65%)"),
   mask("lava", "Lava Rock", "radial-gradient(circle,#ff7a00 8%,#1c1714 30%,#ff5a00 34%,#1c1714 40%)"),
+  { id: "custom", name: "Custom", emoji: "🎨", needsFace: true, cover: true, fx: "custom" },
   mask("crystal", "Crystal", "conic-gradient(#bfe9ff,#e0e7ff,#a5f3fc,#f5d0fe,#bfe9ff)"),
   mask("hologram", "Hologram", "repeating-linear-gradient(0deg,#04121a 0 5px,#22d3ee 5px 6px)"),
   mask("bronze", "Bronze", "radial-gradient(circle at 35% 30%,#d9a066,#8c5a2b 50%,#4c8c78)"),
@@ -38,25 +39,39 @@ export const LENSES: Lens[] = [
   mask("neon", "Neon Wire", "repeating-linear-gradient(45deg,#050208 0 5px,#d946ef 5px 6px,#050208 6px 10px,#22d3ee 10px 11px)"),
   { id: "fox", name: "Fox", emoji: "🦊", needsFace: true, cover: true, fx: "fox" },
   { id: "skull", name: "Skull", emoji: "💀", needsFace: true, cover: true, fx: "skull" },
-  { id: "dragon", name: "Dragon", emoji: "🐉", needsFace: true, cover: true, fx: "dragon" },
   { id: "alien", name: "Alien", emoji: "👽", needsFace: true, cover: true, fx: "alien" },
   { id: "volto", name: "Volto", emoji: "🎭", needsFace: true, cover: true, fx: "volto" },
   mask("noh", "Noh", "radial-gradient(circle at 50% 40%,#f4efe4 55%,#b91c1c 56% 62%,#f4efe4 63%)"),
   mask("kumadori", "Kumadori", "linear-gradient(135deg,#f8f5f0 35%,#c81e1e 36% 46%,#f8f5f0 47%)"),
   mask("totem", "Totem", "repeating-linear-gradient(0deg,#7a4e2d 0 6px,#0f766e 6px 9px,#7a4e2d 9px 14px,#b91c1c 14px 17px)"),
   { id: "gizmo", name: "Gizmo", emoji: "🤖", needsFace: true, cover: true, fx: "gizmo", helmet: true },
-  { id: "kaze", name: "Kaze", emoji: "🥷", needsFace: true, cover: true, fx: "kaze", helmet: true },
-  { id: "stella", name: "Stella", emoji: "🌟", needsFace: true, cover: true, fx: "stella", helmet: true },
-  { id: "ronin", name: "Ronin", emoji: "🐱", needsFace: true, cover: true, fx: "ronin", helmet: true },
   { id: "pip", name: "Captain Pip", emoji: "🏴‍☠️", needsFace: true, cover: true, fx: "pip", helmet: true },
   { id: "monster", name: "Monster", emoji: "👾", needsFace: true, cover: true, fx: "monster", helmet: true },
   { id: "pumpkin", name: "Pumpkin", emoji: "🎃", needsFace: true, cover: true, fx: "pumpkin", helmet: true },
   { id: "robot", name: "Robot", emoji: "🤖", needsFace: true, cover: true, fx: "robot", helmet: true },
-  { id: "astronaut", name: "Astronaut", emoji: "🧑‍🚀", needsFace: true, cover: true, fx: "astronaut", helmet: true },
-  { id: "rider", name: "Rider", emoji: "🏍️", needsFace: true, cover: true, fx: "rider", helmet: true },
   { id: "mosaic", name: "Mosaic", swatch: "conic-gradient(#9ca3af 0 25%,#4b5563 0 50%,#9ca3af 0 75%,#4b5563 0)", needsFace: true, cover: true, mosaic: true },
   { id: "none", name: "No mask", emoji: "🚫", needsFace: false, cover: false },
 ];
 
 export const LENSES_BY_ID = new Map(LENSES.map((l) => [l.id, l]));
-export const DEFAULT_LENS = "chrome";
+export const DEFAULT_LENS = "lava";
+
+// ------------------------------------------------------------------ custom mask
+
+export const CUSTOM_PATTERNS = [
+  { id: "solid", name: "Plain" },
+  { id: "stripes", name: "Stripes" },
+  { id: "dots", name: "Polka dots" },
+  { id: "checks", name: "Checks" },
+  { id: "zigzag", name: "Zigzag" },
+  { id: "camo", name: "Camo" },
+  { id: "tiger", name: "Tiger" },
+  { id: "hexagons", name: "Honeycomb" },
+  { id: "scales", name: "Scales" },
+  { id: "stars", name: "Stars" },
+  { id: "swirls", name: "Swirls" },
+] as const;
+export type CustomPattern = (typeof CUSTOM_PATTERNS)[number]["id"];
+/** The custom mask's look: mask colour, pattern and pattern colour. */
+export type CustomSpec = { pattern: CustomPattern; base: string; ink: string };
+export const DEFAULT_CUSTOM: CustomSpec = { pattern: "stripes", base: "#1d4ed8", ink: "#facc15" };
