@@ -41,7 +41,7 @@ export default function MysticCamLab() {
         </select>
         <button type="button" className="border px-2 py-1 disabled:opacity-40" disabled={!ready} onClick={draw}>Contact sheet</button>
         <button type="button" className="border px-2 py-1 disabled:opacity-40" disabled={!ready} onClick={async () => setReport(JSON.stringify(await lab.current!.coverage(ids, [...SHOTS, ...STRESS]), null, 1))}>Coverage test</button>
-        <button type="button" className="border px-2 py-1 disabled:opacity-40" disabled={!ready} onClick={() => setReport(JSON.stringify(ids.map((i) => ({ i, msPerFrame: lab.current!.speed(i) }))))}>Speed</button>
+        <button type="button" className="border px-2 py-1 disabled:opacity-40" disabled={!ready} onClick={async () => { const out = []; for (const i of ids) out.push({ i, msPerFrame: await lab.current!.speed(i) }); setReport(JSON.stringify(out)); }}>Speed</button>
         <span>{ready ? "Ready" : "Loading 3D…"}</span>
       </div>
       {report && <pre className="mb-3 whitespace-pre-wrap text-xs">{report}</pre>}

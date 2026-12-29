@@ -128,7 +128,6 @@ export class Lab {
 
   /** Contact sheet: one row per mask, one column per shot. */
   async sheet(ids: string[], shots: Shot[], scale = 0.5, CELL = HEAD): Promise<HTMLCanvasElement> {
-    for (const id of ids) await this.load(id);
     const w = Math.round(CELL.w * scale), h = Math.round(CELL.h * scale), head = 18;
     const c = document.createElement("canvas");
     c.width = w * shots.length;
@@ -141,6 +140,7 @@ export class Lab {
     // By column, so the light only has to settle once per room.
     for (const [ci, s] of shots.entries()) {
       for (const [ri, id] of ids.entries()) {
+        await this.load(id, !!s.hood);
         this.still(id, s);
         x.drawImage(this.out, CELL.x, CELL.y, CELL.w, CELL.h, ci * w, ri * (h + head) + head, w, h);
         x.fillStyle = "#111";
@@ -245,7 +245,8 @@ export class Lab {
   }
 
   /** Milliseconds per frame of the drawing pipeline (GPU finished), without face tracking. */
-  speed(lens: string, hood = false, frames = 60) {
+  async speed(lens: string, hood = false, frames = 60) {
+    await this.load(lens, hood);
     this.select({ lens, hood });
     for (let k = 0; k < 5; k++) this.frame({});
     this.read();

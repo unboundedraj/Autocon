@@ -116,6 +116,9 @@ export class ThreeLayer {
   private glows = false;
   /** Meshes left out of the glow pass: they are bright paint, not light. */
   private noGlow: THREE.Object3D[] = [];
+  /** Meshes that give off no light: plain black in the glow pass, where they only hide things. */
+  private dark: THREE.Mesh[] = [];
+  private black = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide });
   /** How to read the last picture; see LayerInfo. */
   info: LayerInfo = { main: [0, 0, 1, 1], glow: [0, 0, 0, 0], light: { x: 0, y: 1 }, noise: 0, black: [0, 0, 0], balance: [1, 1, 1] };
   private inv = new THREE.Matrix4();
@@ -215,7 +218,7 @@ export class ThreeLayer {
     this.maskMat = mask ? mask.material() : null;
     this.mouthMat = mask?.mouth ? mouthMaterial(mask.mouth) : null;
     this.pulse = !!mask?.pulse;
-    this.wantsMetal = !!mask?.metal || id === "robot";
+    this.wantsMetal = !!mask?.metal;
     this.useEnvironment();
 
     for (const s of this.slots) {
@@ -233,7 +236,7 @@ export class ThreeLayer {
       if (avatar) {
         s.avatar = avatar();
         s.avatar.setDetail?.(this.detail);
-        s.avatar.settled?.catch((e) => console.error("Mystic Cam: character failed to load", e));
+        s.avatar.settled?.then(() => this.findGlow()).catch((e) => console.error("Mystic Cam: character failed to load", e));
         s.headwear = s.avatar.root;
       } else if (mask && (hood || mask.extras)) {
         const g = new THREE.Group();
@@ -254,13 +257,16 @@ export class ThreeLayer {
   private findGlow() {
     this.glows = false;
     this.noGlow = this.slots.map((s) => s.mouthMesh);
+    this.dark = [];
     const look = (o: THREE.Object3D) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
       if (!m || Array.isArray(m)) return;
       if ((m as THREE.Material) instanceof THREE.MeshBasicMaterial) {
         if (m.map || m.userData.lit) this.noGlow.push(o); // painted blush, or fur that does its own lighting
         else this.glows = true;
-      } else if (m.emissive && m.emissive.getHex() && m.emissiveIntensity > 0.3) this.glows = true;
+      } else if (m.userData.glows) this.glows = true;
+      else if (m.emissive && m.emissive.getHex() && m.emissiveIntensity > 0.3) this.glows = true;
+      else this.dark.push(o as THREE.Mesh);
     };
     for (const s of this.slots) {
       if (this.maskMat) look(s.maskMesh);
@@ -438,11 +444,14 @@ export class ThreeLayer {
       const shown = this.noGlow.filter((o) => o.visible);
       lit.forEach((l) => (l.intensity = 0));
       shown.forEach((o) => (o.visible = false));
+      const painted = this.dark.map((o) => o.material);
+      this.dark.forEach((o) => (o.material = this.black));
       this.scene.environmentIntensity = 0;
       r.setViewport(0, 0, gw, gh);
       r.render(this.scene, this.camera);
       lit.forEach((l, i) => (l.intensity = was[i]));
       shown.forEach((o) => (o.visible = true));
+      this.dark.forEach((o, i) => (o.material = painted[i]));
       this.scene.environmentIntensity = env;
     }
     return true;
@@ -453,6 +462,7 @@ export class ThreeLayer {
     if (this.maskMat) this.disposeMaterial(this.maskMat);
     if (this.mouthMat) this.disposeMaterial(this.mouthMat);
     this.disposed = true;
+    this.black.dispose();
     this.studio.dispose();
     this.metal?.dispose();
     this.pmrem.dispose();

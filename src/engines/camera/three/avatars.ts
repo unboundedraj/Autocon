@@ -9,9 +9,9 @@
 // head surface (soft displacement), markings and ambient occlusion are painted at exact surface
 // positions, and eyes have a clear glossy cornea, lash line and lashes.
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Expression } from "../vision";
 import { fox } from "./fox";
+import { robot } from "./robot";
 
 export type AvatarContext = {
   /** The tracked head in camera space. */
@@ -602,95 +602,6 @@ function pumpkin(): Avatar {
         conform(mouth.geometry, h, 0.95);
       }
       glow.emissiveIntensity = 0.85 + Math.sin(t * 13) * 0.12 + Math.sin(t * 7.3) * 0.1; // candle flicker
-    },
-  };
-}
-
-function robot(): Avatar {
-  const root = new THREE.Group();
-  const panel = canvasTex(1024, 1024, (x) => {
-    x.fillStyle = "#808080";
-    x.fillRect(0, 0, 1024, 1024);
-    x.strokeStyle = "#303030";
-    x.lineWidth = 6;
-    x.strokeRect(60, 60, 904, 904);
-    for (let k = 0; k < 4; k++) { x.fillStyle = "#c0c0c0"; x.beginPath(); x.arc(k < 2 ? 110 : 914, k % 2 ? 110 : 914, 18, 0, Math.PI * 2); x.fill(); }
-  }, false);
-  const metal = new THREE.MeshPhysicalMaterial({ color: "#a9bcd0", metalness: 0.9, roughness: 0.28, bumpMap: panel, bumpScale: 2, clearcoat: 0.6 });
-  const head = new THREE.Mesh(new RoundedBoxGeometry(22, 27, 24, 6, 4.5), metal);
-  head.position.set(0, 2.8, -2.6);
-  root.add(head);
-  const front = 1.5;
-  const fz = -2.6 + 12;
-  const screen = new THREE.Mesh(new RoundedBoxGeometry(18, 13.5, 1, 4, 0.5), new THREE.MeshPhysicalMaterial({ color: "#05070d", roughness: 0.05, metalness: 0.2, clearcoat: 1 }));
-  screen.position.set(0, front + 0.6, fz + 0.2);
-  root.add(screen);
-  const cyan = new THREE.MeshBasicMaterial({ color: "#5eead4" });
-  const pink = new THREE.MeshBasicMaterial({ color: "#f472b6", transparent: true, opacity: 0 });
-  const sz = fz + 0.75;
-  const eyes = ([1, -1] as const).map((s) => {
-    const g = new THREE.Group();
-    g.position.set(s * 4.2, front + 2.6, sz);
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(2.1, 48), cyan);
-    g.add(disc, new THREE.Mesh(new THREE.RingGeometry(2.4, 2.75, 48), cyan));
-    root.add(g);
-    return { g, disc, s };
-  });
-  const brows = ([1, -1] as const).map((s) => {
-    const b = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.5), cyan);
-    b.position.set(s * 4.2, front + 5.6, sz);
-    root.add(b);
-    return { b, s };
-  });
-  const cheeks = ([1, -1] as const).map((s) => {
-    const c = new THREE.Mesh(new THREE.CircleGeometry(1.1, 32), pink);
-    c.position.set(s * 6.6, front - 0.6, sz);
-    root.add(c);
-    return c;
-  });
-  const bars = Array.from({ length: 9 }, (_, k) => {
-    const b = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 1), cyan);
-    b.position.set((k - 4) * 1.05, front - 3.4, sz);
-    root.add(b);
-    return b;
-  });
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 5, 12), new THREE.MeshStandardMaterial({ color: "#64748b", metalness: 1, roughness: 0.3 }));
-  rod.position.set(0, 2.8 + 13.5 + 2.3, -2.6);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(1.1, 24, 16), new THREE.MeshStandardMaterial({ color: "#f87171", emissive: "#ef4444", emissiveIntensity: 2 }));
-  bulb.position.set(0, 2.8 + 13.5 + 5.2, -2.6);
-  root.add(rod, bulb);
-  for (const s of [-1, 1]) {
-    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 1.6, 32), new THREE.MeshStandardMaterial({ color: "#64748b", metalness: 1, roughness: 0.3 }));
-    bolt.rotation.z = Math.PI / 2;
-    bolt.position.set(s * 11.6, 1.5, -2.6);
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.8, 6), new THREE.MeshStandardMaterial({ color: "#f59e0b", metalness: 0.8, roughness: 0.3 }));
-    cap.rotation.z = Math.PI / 2;
-    cap.position.set(s * 12.6, 1.5, -2.6);
-    root.add(bolt, cap);
-  }
-  const sm = new Smoother();
-  return {
-    root,
-    update: (raw, t) => {
-      const e = sm.next(raw);
-      eyes.forEach(({ g, disc, s }, i) => {
-        const b = lid(i ? e.blinkR : e.blinkL);
-        g.scale.y = Math.max(0.08, 1 - b * 0.92 - e.squint * 0.3);
-        disc.position.set(e.lookX * 0.7, e.lookY * 0.6, 0.02);
-        g.rotation.z = s * e.browDown * 0.2;
-      });
-      brows.forEach(({ b, s }) => {
-        b.position.y = front + 5.6 + e.browUp * 1.1 - e.browDown * 0.6;
-        b.rotation.z = s * (e.browDown * 0.4 - e.browUp * 0.15);
-      });
-      for (const c of cheeks) (c.material as THREE.MeshBasicMaterial).opacity = Math.min(0.9, e.smile * 1.4);
-      bars.forEach((b, k) => {
-        const x = (k - 4) / 4;
-        const talk = e.jaw > 0.15 ? 0.6 + 0.4 * Math.sin(t * 18 + k * 1.3) : 1;
-        b.scale.y = 0.35 + e.jaw * 4.5 * (1 - x * x * 0.7) * talk;
-        b.position.y = front - 3.4 + (e.smile - e.frown) * x * x * 1.2;
-      });
-      (bulb.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.2 + Math.sin(t * 4) * 1.0;
     },
   };
 }

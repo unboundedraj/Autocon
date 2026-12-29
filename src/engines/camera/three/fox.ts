@@ -1,9 +1,9 @@
 // The fox: a continuous sculpted head (scripts/build-fox.mjs) wearing real shell fur, with
 // refracting eyes, thick eyelids and springy ears.
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Avatar } from "./avatars";
-import { ShapeSmoother, shapeKey } from "./glb";
+import { ShapeSmoother } from "./glb";
+import { SculptRig, TipSprings, lidGeometry, loadSculpt, type Sculpt } from "./sculpt";
 
 const MODEL = "/mystic-cam/models/fox.glb";
 const EYE = new THREE.Vector3(4.25, 2.7, 5.35), EYE_R = 3.05, EYE_TILT = 0.2; // must match the build script
@@ -13,63 +13,23 @@ const EAR_TIP = new THREE.Vector3(10.7, 22.9, -2.2), EAR_BASE = new THREE.Vector
 
 // ------------------------------------------------------------------ model
 
-type Morph = { name: string; idx: Uint32Array; pos: Float32Array; nor: Float32Array };
-type Model = {
-  index: THREE.BufferAttribute; pos: Float32Array; nor: Float32Array;
-  color: THREE.BufferAttribute; zone: THREE.BufferAttribute; comb: THREE.BufferAttribute;
-  morphs: Morph[];
+type Model = Sculpt & {
+  zone: THREE.BufferAttribute; comb: THREE.BufferAttribute;
   /** Vertices that sway with each ear, and how much. */
   ears: { idx: number[]; w: number[] }[];
 };
 
-function areaNormals(p: ArrayLike<number>, ix: ArrayLike<number>, out: Float32Array) {
-  out.fill(0);
-  for (let t = 0; t < ix.length; t += 3) {
-    const a = ix[t] * 3, b = ix[t + 1] * 3, c = ix[t + 2] * 3;
-    const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
-    const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    for (const i of [a, b, c]) { out[i] += nx; out[i + 1] += ny; out[i + 2] += nz; }
-  }
-  for (let i = 0; i < out.length; i += 3) {
-    const l = Math.hypot(out[i], out[i + 1], out[i + 2]) || 1;
-    out[i] /= l; out[i + 1] /= l; out[i + 2] /= l;
-  }
-  return out;
-}
-
-let model: Promise<Model> | null = null;
-/** Loaded once and shared; each fox gets its own moving copy of the positions. */
-function loadModel(): Promise<Model> {
-  model ??= new GLTFLoader().loadAsync(MODEL).then((g) => {
-    let mesh: THREE.Mesh | null = null;
-    g.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) mesh = o as THREE.Mesh; });
-    const geo = mesh!.geometry as THREE.BufferGeometry, dict = mesh!.morphTargetDictionary!;
-    const pos = geo.getAttribute("position").array as Float32Array, index = geo.getIndex()!;
-    const nor = areaNormals(pos, index.array, new Float32Array(pos.length));
-    const moved = new Float32Array(pos.length), mn = new Float32Array(pos.length);
-    const morphs = Object.entries(dict).map(([name, k]): Morph => {
-      const d = geo.morphAttributes.position![k].array;
-      for (let i = 0; i < pos.length; i++) moved[i] = pos[i] + d[i];
-      areaNormals(moved, index.array, mn);
-      const idx: number[] = [];
-      for (let i = 0; i < pos.length; i += 3) {
-        if (Math.abs(d[i]) + Math.abs(d[i + 1]) + Math.abs(d[i + 2]) > 1e-4 || Math.abs(mn[i] - nor[i]) + Math.abs(mn[i + 1] - nor[i + 1]) + Math.abs(mn[i + 2] - nor[i + 2]) > 0.01) idx.push(i);
-      }
-      const pick = (f: (i: number) => number) => Float32Array.from(idx.flatMap((i) => [f(i), f(i + 1), f(i + 2)]));
-      return { name: shapeKey(name), idx: Uint32Array.from(idx), pos: pick((i) => d[i]), nor: pick((i) => mn[i] - nor[i]) };
-    });
-    const ears = [1, -1].map((s) => {
-      const idx: number[] = [], w: number[] = [];
-      for (let i = 0; i < pos.length; i += 3) {
-        const v = (pos[i + 1] - EAR_BASE.y - 1.5) / (EAR_TIP.y - EAR_BASE.y - 1.5);
-        if (v > 0 && pos[i] * s > 3.5) { idx.push(i); w.push(v * v); }
-      }
-      return { idx, w };
-    });
-    return { index, pos, nor, morphs, ears, color: geo.getAttribute("color") as THREE.BufferAttribute, zone: geo.getAttribute("_zone") as THREE.BufferAttribute, comb: geo.getAttribute("_comb") as THREE.BufferAttribute };
-  }).catch((e) => { model = null; throw e; });
-  return model;
+async function loadModel(): Promise<Model> {
+  const m = await loadSculpt(MODEL), pos = m.pos;
+  const ears = [1, -1].map((s) => {
+    const idx: number[] = [], w: number[] = [];
+    for (let i = 0; i < pos.length; i += 3) {
+      const v = (pos[i + 1] - EAR_BASE.y - 1.5) / (EAR_TIP.y - EAR_BASE.y - 1.5);
+      if (v > 0 && pos[i] * s > 3.5) { idx.push(i); w.push(v * v); }
+    }
+    return { idx, w };
+  });
+  return { ...m, ears, zone: m.geometry.getAttribute("_zone") as THREE.BufferAttribute, comb: m.geometry.getAttribute("_comb") as THREE.BufferAttribute };
 }
 
 /** Triangles that grow fur; layers skip the eye sockets, nose and mouth. */
@@ -267,37 +227,6 @@ totalEmissiveRadiance += vec3(1.0, 0.98, 0.95) * spot;`);
   return m;
 }
 
-/** A lid: part of a shell around the eyeball with real thickness and a dark lash edge. Rotates about x. */
-function lidGeometry(upper: boolean) {
-  const U = 48, r1 = EYE_R * 1.10, r0 = EYE_R * 1.015, back = 1.95;
-  // Profile from the outer back edge, forward to the rim, round it, and under.
-  const prof: [number, number, number][] = [];
-  for (let k = 0; k <= 12; k++) prof.push([back * (1 - k / 12) + 0.05, r1, 0]);
-  for (let k = 1; k <= 5; k++) { const a = (k / 6) * Math.PI; prof.push([0.05 - Math.sin(a) * 0.055, (r1 + r0) / 2 + (Math.cos(a) * (r1 - r0)) / 2, 1]); }
-  prof.push([0.06, r0, 1], [0.35, r0, 1]);
-  const pos: number[] = [], col: number[] = [], idx: number[] = [];
-  const skin = new THREE.Color("#c2540f"), dark = new THREE.Color("#1a0d0a");
-  prof.forEach(([v, r, lash], j) => {
-    for (let i = 0; i <= U; i++) {
-      const u = (i / U) * Math.PI, a = upper ? v : -v;
-      pos.push(Math.cos(u) * r, Math.sin(u) * Math.sin(a) * r, Math.sin(u) * Math.cos(a) * r);
-      const c = skin.clone().lerp(dark, Math.max(lash, THREE.MathUtils.smoothstep(0.2 - v, 0, 0.12)));
-      col.push(c.r, c.g, c.b);
-      if (i < U && j < prof.length - 1) {
-        const p = j * (U + 1) + i, q = p + U + 1;
-        if (upper) idx.push(p, p + 1, q, p + 1, q + 1, q);
-        else idx.push(p, q, p + 1, p + 1, q, q + 1);
-      }
-    }
-  });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
-
 /** Short fur for a lid, in the same coat as the head. */
 function lidFur(lid: THREE.BufferGeometry, side: number, shells: number) {
   const p = lid.getAttribute("position"), n = p.count, U = 49;
@@ -370,7 +299,7 @@ export function fox(): Avatar {
     const u = { uLight: { value: new THREE.Vector3() }, uLid: { value: 0.7 }, uGlint: { value: new THREE.Vector3(0, 0, 1) }, uPupil: { value: 0.5 }, uGaze: { value: new THREE.Matrix3() } };
     const ball = new THREE.Mesh(new THREE.SphereGeometry(EYE_R, 64, 48), eyeMaterial(u));
     const lidMat = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide });
-    const up = new THREE.Mesh(lidGeometry(true), lidMat()), low = new THREE.Mesh(lidGeometry(false), lidMat());
+    const up = new THREE.Mesh(lidGeometry(true, EYE_R, "#c2540f", "#1a0d0a"), lidMat()), low = new THREE.Mesh(lidGeometry(false, EYE_R, "#c2540f", "#1a0d0a"), lidMat());
     g.add(ball, up, low);
     for (const lid of [up, low]) {
       const coat = lidFur(lid.geometry, side, SHELLS[2]);
@@ -461,21 +390,20 @@ export function fox(): Avatar {
     },
   };
   const tmp = new THREE.Vector3(), view = new THREE.Vector3(), inv = new THREE.Matrix4(), Zaxis = new THREE.Vector3(0, 0, 1);
-  const sway = new EarSprings();
+  const sway = new TipSprings([1, -1].map((s) => new THREE.Vector3(EAR_TIP.x * s, EAR_TIP.y, EAR_TIP.z)));
 
   avatar.settled = loadModel().then((m) => {
-    const pos = new THREE.BufferAttribute(m.pos.slice(), 3).setUsage(THREE.DynamicDrawUsage);
-    const nor = new THREE.BufferAttribute(m.nor.slice(), 3).setUsage(THREE.DynamicDrawUsage);
+    const body = new SculptRig(m);
     const hide = new THREE.BufferGeometry();
     const furry = new THREE.InstancedBufferGeometry();
     coats.push(furry);
     for (const g of [hide, furry]) {
       g.setIndex(g === hide ? m.index.clone() : furred(m));
-      g.setAttribute("position", pos);
-      g.setAttribute("normal", nor);
+      g.setAttribute("position", body.position);
+      g.setAttribute("normal", body.normal);
       g.setAttribute("_zone", m.zone);
     }
-    hide.setAttribute("color", m.color);
+    hide.setAttribute("color", m.geometry.getAttribute("color"));
     furry.setAttribute("_comb", m.comb);
     furry.setAttribute("rest", new THREE.BufferAttribute(m.pos, 3));
     furry.instanceCount = SHELLS[detail];
@@ -483,27 +411,19 @@ export function fox(): Avatar {
     skin.frustumCulled = coat.frustumCulled = false;
     coat.renderOrder = 1; // after everything it sits on
     root.add(skin, coat);
-    const P = pos.array as Float32Array, N = nor.array as Float32Array;
     rig = (s, lean) => {
-      P.set(m.pos);
-      N.set(m.nor);
-      for (const k of m.morphs) {
-        let w = s.get(k.name) ?? 0;
-        if (k.name === "jawOpen") w = Math.min(1, w * 1.3);
-        else if (k.name.startsWith("browDown")) w = Math.max(0, w - (s.get(k.name.replace("browDown", "mouthSmile")) ?? 0) * 0.7);
-        else if (k.name.startsWith("mouthSmile")) w = 0.22 + 0.78 * w; // a friendly face at rest
-        else if (k.name === "mouthPucker") w = Math.max(w, (s.get("mouthFunnel") ?? 0) * 0.8);
-        if (w < 0.002) continue;
-        for (let i = 0; i < k.idx.length; i++) {
-          const v = k.idx[i];
-          for (let q = 0; q < 3; q++) { P[v + q] += k.pos[i * 3 + q] * w; N[v + q] += k.nor[i * 3 + q] * w; }
-        }
-      }
-      m.ears.forEach((e, side) => {
+      const g = (k: string) => s.get(k) ?? 0;
+      body.pose((name) => {
+        const w = g(name);
+        if (name === "jawOpen") return Math.min(1, w * 1.3);
+        if (name.startsWith("browDown")) return Math.max(0, w - g(name.replace("browDown", "mouthSmile")) * 0.7);
+        if (name.startsWith("mouthSmile")) return 0.22 + 0.78 * w; // a friendly face at rest
+        if (name === "mouthPucker") return Math.max(w, g("mouthFunnel") * 0.8);
+        return w;
+      }, (P) => m.ears.forEach((e, side) => {
         const d = lean[side];
         for (let i = 0; i < e.idx.length; i++) { const v = e.idx[i], w = e.w[i]; P[v] += d.x * w; P[v + 1] += d.y * w; P[v + 2] += d.z * w; }
-      });
-      pos.needsUpdate = nor.needsUpdate = true;
+      }));
     };
     rig(new Map(), [new THREE.Vector3(), new THREE.Vector3()]);
     avatar.ready = true;
@@ -511,33 +431,3 @@ export function fox(): Avatar {
   return avatar;
 }
 
-/** Ear tips trail behind the head and settle: a damped spring driven by the tip's acceleration. */
-class EarSprings {
-  private last: (THREE.Vector3 | null)[] = [null, null];
-  private vel = [new THREE.Vector3(), new THREE.Vector3()];
-  private x = [new THREE.Vector3(), new THREE.Vector3()];
-  private dx = [new THREE.Vector3(), new THREE.Vector3()];
-  private inv = new THREE.Matrix4();
-  step(head: THREE.Matrix4, dt: number): THREE.Vector3[] {
-    if (dt <= 0) return this.x;
-    this.inv.copy(head).invert();
-    [1, -1].forEach((s, i) => {
-      const tip = new THREE.Vector3(EAR_TIP.x * s, EAR_TIP.y, EAR_TIP.z).applyMatrix4(head), old = this.last[i];
-      this.last[i] = tip;
-      if (!old || old.distanceTo(tip) > 30) { this.vel[i].set(0, 0, 0); this.x[i].set(0, 0, 0); this.dx[i].set(0, 0, 0); return; }
-      const v = tip.clone().sub(old).divideScalar(dt);
-      const a = v.clone().sub(this.vel[i]).divideScalar(dt).clampLength(0, 1500);
-      this.vel[i].copy(v);
-      const push = a.applyMatrix3(new THREE.Matrix3().setFromMatrix4(this.inv)).multiplyScalar(-0.55);
-      // Small steps keep the spring stable at low frame rates.
-      const n = Math.ceil(dt / 0.008), h = dt / n;
-      for (let k = 0; k < n; k++) {
-        this.dx[i].addScaledVector(push, h).addScaledVector(this.x[i], -260 * h).multiplyScalar(Math.exp(-13 * h));
-        this.x[i].addScaledVector(this.dx[i], h);
-      }
-      this.x[i].clampLength(0, 2.6);
-      this.x[i].y = Math.min(0.3, this.x[i].y * 0.4);
-    });
-    return this.x;
-  }
-}
