@@ -34,7 +34,9 @@ export type Run = {
   note: string;
 };
 export const newPost = (): Post => ({ comment: "", style: "realistic", unlocked: false });
-export type Saved = { version: number; run: Run | null; history: Entry[]; prefs: { types: TypeId[]; own: OwnType; recent: number[] }; used: { at: number; n: number }[] };
+/** What the AI services used: dollars on Grok, tokens on Groq. */
+export type Used = { at: number; grok: number; groq: number };
+export type Saved = { version: number; run: Run | null; history: Entry[]; prefs: { types: TypeId[]; own: OwnType; recent: number[] }; used: Used[] };
 
 const NO_OWN: OwnType = { name: "", description: "", tag: "" };
 export const emptySave = (): Saved => ({ version: VERSION, run: null, history: [], prefs: { types: ["dyk"], own: NO_OWN, recent: [] }, used: [] });
@@ -48,7 +50,7 @@ export function load(): Saved {
     const d = JSON.parse(localStorage.getItem(KEY) ?? "null");
     if (!d || d.version !== VERSION) return emptySave();
     const base = emptySave();
-    return { version: VERSION, run: d.run?.id && Array.isArray(d.run.topics) ? { ...newRun(d.run.date, base.prefs), ...d.run } : null, history: cleanHistory(d.history), prefs: { ...base.prefs, ...d.prefs }, used: Array.isArray(d.used) ? d.used : [] };
+    return { version: VERSION, run: d.run?.id && Array.isArray(d.run.topics) ? { ...newRun(d.run.date, base.prefs), ...d.run } : null, history: cleanHistory(d.history), prefs: { ...base.prefs, ...d.prefs }, used: (Array.isArray(d.used) ? d.used : []).filter((u: Used) => Number.isFinite(u?.grok) && Number.isFinite(u?.groq)) };
   } catch {
     return emptySave();
   }

@@ -19,7 +19,7 @@ import { ChannelSwitch, CopyButton, Notice, box, field, small } from "./ui";
 
 const STEPS = ["Gather ideas", "Choose topics", "Comments and colours", "Prompts", "Finish"];
 const QUIET: Hunt = { active: false, done: 0, total: 0, waiting: "", failed: 0, error: "" };
-/** Groq calls at the same time, and batches in one search. The free plan allows few requests a day. */
+/** Batches at the same time, and the most in one search: each one costs money on Grok or quota on Groq. */
 const LANES = 2, MOST_JOBS = 9;
 
 const pause = (seconds: number, signal: AbortSignal) => new Promise<void>((done, stop) => {
@@ -28,7 +28,7 @@ const pause = (seconds: number, signal: AbortSignal) => new Promise<void>((done,
 });
 const aborted = (e: unknown) => (e as Error)?.name === "AbortError";
 
-/** Calls Groq through the server, waiting out short rate limits. */
+/** Calls the AI through the server, waiting out short rate limits. */
 async function patient<T>(path: string, body: unknown, signal: AbortSignal, onWait: (text: string) => void): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -36,7 +36,7 @@ async function patient<T>(path: string, body: unknown, signal: AbortSignal, onWa
     } catch (e) {
       const wait = (e as { retryAfter?: number }).retryAfter;
       if (aborted(e) || !wait || wait > 90 || attempt >= 4) throw e;
-      onWait(`Groq's limit was reached. Continuing in ${wait} seconds…`);
+      onWait(`The AI's limit was reached. Continuing in ${wait} seconds…`);
       await pause(wait + 1, signal);
       onWait("");
     }
@@ -78,10 +78,14 @@ export default function Engine({ page, today }: { page: Identity; today: string 
   useEffect(() => () => { stop.current?.abort(); work.current?.abort(); }, []);
   const working = () => (work.current && !work.current.signal.aborted ? work.current : (work.current = new AbortController())).signal;
 
-  /** Groq's free plan caps tokens over a rolling day, so keep count. */
-  const spend = (n = 0) => update((d) => ({ ...d, used: [...d.used.filter((u) => Date.now() - u.at < 864e5), { at: Date.now(), n }] }));
+  /** Keeps count of what the last day used, failed calls included. */
+  const spend = (from: unknown) => {
+    const n = (from as { used?: { grok: number; groq: number } })?.used;
+    if (n?.grok || n?.groq) update((d) => ({ ...d, used: [...d.used.filter((u) => Date.now() - u.at < 864e5), { at: Date.now(), grok: n.grok, groq: n.groq }] }));
+  };
 
   const trouble = (e: unknown) => {
+    spend(e);
     if (e instanceof SignInNeeded) setSignIn(true);
     return (e as Error).message || "Something went wrong.";
   };
@@ -106,8 +110,8 @@ export default function Engine({ page, today }: { page: Identity; today: string 
         const r = latest.current.run!;
         try {
           const known = [...recentTopics(latest.current.history).map((h) => ({ headline: h.headline })), ...r.topics.map((t) => ({ headline: t.headline, subject: t.subject }))];
-          const res = await patient<{ topics: Topic[]; used?: number; more?: boolean }>("/api/engine/topics", { ...job, date: r.date, keywords: r.keywords, own: r.own, known }, signal, (waiting) => show({ waiting }));
-          spend(res.used);
+          const res = await patient<{ topics: Topic[]; more?: boolean }>("/api/engine/topics", { ...job, date: r.date, keywords: r.keywords, own: r.own, known }, signal, (waiting) => show({ waiting }));
+          spend(res);
           if (res.more === false) noMoreHistory = true;
           const before = count();
           setIn(start.id, (now) => {
@@ -121,7 +125,7 @@ export default function Engine({ page, today }: { page: Identity; today: string 
           failed.current.push(job);
           error = `${trouble(e)} The other batches are not affected.`;
           const wait = (e as { retryAfter?: number }).retryAfter;
-          if (e instanceof SignInNeeded || (wait && wait > 90)) { fatal = trouble(e); error = wait ? `${fatal} It should work again in about ${wait > 5400 ? `${Math.round(wait / 3600)} hours` : `${Math.ceil(wait / 60)} minutes`}.` : fatal; }
+          if (e instanceof SignInNeeded || (wait && wait > 90)) { fatal = (e as Error).message; error = wait ? `${fatal} It should work again in about ${wait > 5400 ? `${Math.round(wait / 3600)} hours` : `${Math.ceil(wait / 60)} minutes`}.` : fatal; }
         }
         done++;
         show();
@@ -157,8 +161,8 @@ export default function Engine({ page, today }: { page: Identity; today: string 
     setChecks((c) => ({ ...c, [topic.id]: { busy: true } }));
     try {
       const r = latest.current.run!;
-      const res = await patient<{ topic: Topic | null; note: string; used?: number }>("/api/engine/check", { topic, date: r.date, types: [topic.type], own: r.own }, signal, () => {});
-      spend(res.used);
+      const res = await patient<{ topic: Topic | null; note: string }>("/api/engine/check", { topic, date: r.date, types: [topic.type], own: r.own }, signal, () => {});
+      spend(res);
       setIn(id, (now) => (res.topic ? { ...now, topics: now.topics.map((t) => (t.id === topic.id ? res.topic! : t)) } : { ...now, picked: now.picked.filter((p) => p !== topic.id) }));
       setChecks((c) => ({ ...c, [topic.id]: { note: res.topic ? `Found: ${res.note}` : res.note, bad: !res.topic } }));
     } catch (e) {
@@ -187,8 +191,8 @@ export default function Engine({ page, today }: { page: Identity; today: string 
     const r = latest.current.run!, post = r.posts[topic.id] ?? newPost(), signal = working();
     setWriting((w) => ({ ...w, [topic.id]: { busy: only ?? "all" } }));
     try {
-      const res = await patient<{ written: Written; used?: number }>("/api/engine/write", { topic, tag: typeTag(topic.type, r.own), all: r.comment, one: post.comment, style: post.style, unlocked: post.unlocked, field: only, current: only && post.written }, signal, () => {});
-      spend(res.used);
+      const res = await patient<{ written: Written }>("/api/engine/write", { topic, tag: typeTag(topic.type, r.own), all: r.comment, one: post.comment, style: post.style, unlocked: post.unlocked, field: only, current: only && post.written }, signal, () => {});
+      spend(res);
       setIn(r.id, (now) => {
         const p = now.posts[topic.id] ?? newPost();
         // A single rewritten field must not undo edits made to the others meanwhile.
@@ -235,7 +239,7 @@ export default function Engine({ page, today }: { page: Identity; today: string 
   const reach = !run.topics.length && !hunt.active ? (run.step > 1 ? 2 : 1) : !ready.length || unchecked ? 2 : ready.some((t) => run.posts[t.id]?.written) ? 5 : 3;
   const ownBad = run.types.includes("own") && (!run.own.name.trim() || !run.own.tag.trim() || words(run.own.tag).length > 3);
   const chooseType = (id: TypeId) => setRun({ types: run.types.includes(id) ? run.types.filter((t) => t !== id) : [...run.types, id] });
-  const recent = data.prefs.recent, spent = data.used.reduce((sum, u) => sum + u.n, 0);
+  const recent = data.prefs.recent, [grokUsed, groqUsed] = (["grok", "groq"] as const).map((k) => data.used.reduce((sum, u) => sum + u[k], 0));
 
   return (
     <div className="theme-creative min-h-screen pb-24">
@@ -255,7 +259,7 @@ export default function Engine({ page, today }: { page: Identity; today: string 
           <h1 className="break-words text-[clamp(44px,7vw,72px)] uppercase">{page.name}</h1>
           <button type="button" className="btn-pop bg-secondary text-white" onClick={() => setPanel("general")}><Sparkles aria-hidden className="size-5" /> General prompt</button>
         </div>
-        {spent > 0 && <p className="mt-2 text-xs text-muted">Groq use in the last 24 hours: about {Math.ceil(spent / 1000)}k tokens. The free plan allows about 200k for each of its two models.</p>}
+        {(grokUsed > 0 || groqUsed > 0) && <p className="mt-2 text-xs text-muted">Last 24 hours: {[grokUsed > 0 && `Grok about $${grokUsed.toFixed(2)}`, groqUsed > 0 && `Groq about ${Math.ceil(groqUsed / 1000)}k tokens (its free plan allows about 200k for each of two models)`].filter(Boolean).join(", ")}.</p>}
         <div className="mt-4 space-y-3 empty:hidden">
           {signIn && <Notice tone="danger" role="alert">You are signed out. Your work is saved here. <Link href="/sign-in?next=/engines/1" prefetch={false} className="font-bold underline">Sign in again</Link></Notice>}
           {full && <Notice tone="danger" role="alert">This browser could not save your work. Export your history before closing the page.</Notice>}

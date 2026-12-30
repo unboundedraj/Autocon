@@ -102,7 +102,7 @@ export default function Tweet() {
 
       <main className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
         <p className="inline-flex items-center gap-2 rounded-full border-[3px] border-ink bg-surface px-4 py-1 text-sm font-semibold shadow-pop-sm">
-          <Sparkles aria-hidden className="size-4" /> Powered by Groq
+          <Sparkles aria-hidden className="size-4" /> Powered by Grok and Groq
         </p>
         <h1 className="mt-4 text-[clamp(48px,8vw,88px)] uppercase">Tweet generator</h1>
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted">

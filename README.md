@@ -16,7 +16,9 @@ which would write them into the browser bundle.
 
 | Variable | Used by |
 | --- | --- |
-| `GROQ_API_KEY` | Tweet generator and Engine 1 |
+| `XAI_API_KEY` | Grok (xAI), used first by the tweet generator and Engine 1. `GROK_API_KEY` works too |
+| `GROK_MODEL` | Optional Grok model override (default `grok-4.7`) |
+| `GROQ_API_KEY` | Groq, used when Grok is missing or fails |
 | `GROQ_MODEL` | Optional Groq model override (default `openai/gpt-oss-120b`) |
 | `ENGINE_PASSCODE` | Sign-in for the private tools (at least 6 characters) |
 | `ENGINE_SESSION_SECRET` | Signs the session cookie (at least 32 random characters) |
@@ -36,10 +38,10 @@ which would write them into the browser bundle.
 - `src/app/` — routes (`/`, `/square-post`, `/tweet`, `/mystic-cam`, `/sign-in`, `/engines/1`), root layout, PWA manifest
 - `src/views/` — the screens each route renders. Camera and editor screens load client-only.
 - `src/engines/camera/` — Mystic Cam: WebGL pipeline, filters, backgrounds, MediaPipe tracking, three.js masks
-- `src/server/` — server-only code: settings, sign-in, Groq
-- `src/app/api/` — route handlers; every one that calls Groq checks the session itself
+- `src/server/` — server-only code: settings, sign-in, Grok and Groq
+- `src/app/api/` — route handlers; every one that calls the AI checks the session itself
 - `src/engines/posts/` — Engine 1's shared rules: post types, palettes, the fixed prompts, saved runs
-- `src/server/engine/` — Engine 1 on the server. Groq only searches; the server opens the pages itself, keeps the
+- `src/server/engine/` — Engine 1 on the server. Grok (or Groq, when Grok fails) only searches; the server opens the pages itself, keeps the
   passages that matter, and signs a topic only when a page really states it. Free Groq accounts have about 200k tokens
   a day per model, so searching uses the light model and writing the main one, and each covers for the other.
 - `public/sw.js` — offline service worker (registered in production builds only); skips private pages and `/api`

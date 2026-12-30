@@ -10,7 +10,7 @@ import { ChannelSwitch, Choice, CopyButton, Notice, Panel, box, field, small } f
 
 export type GeneralState = { idea: string; palette: number; style: Style; channel: Channel; confirmed: boolean };
 
-/** A ready prompt for anything. Built here in the browser: no Groq, no network. */
+/** A ready prompt for anything. Built here in the browser: no AI, no network. */
 export default function General({ page, state, onChange, recent, onSave, onClose }: { page: Identity; state: GeneralState; onChange: (s: GeneralState) => void; recent: number[]; onSave: (title: string, palette: number) => void; onClose: () => void }) {
   const [title, setTitle] = useState(""), [saved, setSaved] = useState("");
   const set = (p: Partial<GeneralState>) => onChange({ ...state, ...p });
