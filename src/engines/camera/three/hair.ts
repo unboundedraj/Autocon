@@ -2,7 +2,7 @@
 import * as THREE from "three";
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-const SKULL_C = V(0, 3.7, -2.6), SKULL_R = V(10, 10.7, 10.7); // must match scripts/build-person.mjs
+export const SKULL_C = V(0, 3.7, -2.6), SKULL_R = V(10, 10.7, 10.7); // must match scripts/build-person.mjs
 
 /** A point on the scalp: azimuth 0 faces the camera and grows toward +x, elevation 90° is the crown. */
 export function scalp(az: number, el: number, lift = 0) {
@@ -28,6 +28,10 @@ export type Lock = {
   tone?: number;
   /** How freely the tip swings. */
   loose?: number;
+  /** Cut straight across instead of rounded off. */
+  blunt?: boolean;
+  /** What the lock wraps around, if not the head. */
+  centre?: THREE.Vector3;
 };
 
 export class LockBuilder {
@@ -43,19 +47,19 @@ export class LockBuilder {
     this.seed = (this.seed * 1664525 + 1013904223) >>> 0;
     return (this.seed / 4294967296) * 2 - 1;
   }
-  add({ path, r, flat = 0.72, taper = 0.6, tone = 1, loose = 0 }: Lock, along = 16, around = 12) {
+  add({ path, r, flat = 0.72, taper = 0.6, tone = 1, loose = 0, blunt, centre = SKULL_C }: Lock, along = 16, around = 12) {
     const curve = new THREE.CatmullRomCurve3(path), base = this.pos.length / 3;
     const p = V(0, 0, 0), t = V(0, 0, 0), out = V(0, 0, 0), side = V(0, 0, 0);
     for (let j = 0; j <= along; j++) {
-      const k = j / along;
+      const k = blunt ? 1 - (1 - j / along) ** 1.25 : j / along; // closer rows where a straight cut turns under
       curve.getPoint(k, p);
       curve.getTangent(k, t);
       // The broad face of the lock looks away from the skull.
-      out.copy(p).sub(SKULL_C).normalize();
+      out.copy(p).sub(centre).normalize();
       side.crossVectors(t, out).normalize();
       out.crossVectors(side, t).normalize();
       // Rounded ends, full middle
-      const round = Math.sqrt(Math.max(0, 1 - Math.abs(2 * k - 1) ** 7)), w = r * round * THREE.MathUtils.lerp(1, taper, k);
+      const round = Math.sqrt(Math.max(0, 1 - Math.abs(2 * k - 1) ** (blunt ? 60 : 7))), w = r * round * THREE.MathUtils.lerp(1, taper, k);
       for (let i = 0; i <= around; i++) {
         const a = (i / around) * Math.PI * 2;
         this.pos.push(...p.clone().addScaledVector(side, Math.cos(a) * w).addScaledVector(out, Math.sin(a) * w * flat).toArray());
@@ -80,10 +84,11 @@ export class LockBuilder {
   }
 }
 
-export type HairStyle = "quiff" | "waves" | "curls" | "afro" | "bob" | "combed";
+export type HairStyle = "quiff" | "waves" | "curls" | "afro" | "bob" | "combed" | "bun" | "long" | "straight" | "cropped";
 
 export function hairLocks(style: HairStyle): THREE.BufferGeometry {
-  const b = new LockBuilder({ quiff: 11, waves: 5, curls: 23, afro: 31, bob: 8, combed: 17 }[style]);
+  if (style === "cropped") return new THREE.BufferGeometry(); // only the short growth on the head itself
+  const b = new LockBuilder({ quiff: 11, waves: 5, curls: 23, afro: 31, bob: 8, combed: 17, bun: 41, long: 13, straight: 29, cropped: 1 }[style]);
   const mix = THREE.MathUtils.lerp;
   if (style === "quiff") {
     // Thick locks from the hairline back, each sweeping up and over to one side and lying on the next.
@@ -133,6 +138,43 @@ export function hairLocks(style: HairStyle): THREE.BufferGeometry {
       if (!f) { const e = path[path.length - 1]; path.push(V(e.x * 1.02, e.y - 3.4, e.z * 1.0), V(e.x * 0.96, e.y - 6.4 + b.rnd() * 0.15, e.z * 0.95)); }
       b.add({ path, r: f ? 1.7 : 1.95, flat: 0.34, taper: f ? 0.92 : 0.8, tone: (layer ? 1 : 0.85) + b.rnd() * 0.04, loose: f ? 0.05 : 0.55 }, 26, 10);
     }
+  } else if (style === "long" || style === "straight") {
+    // Parted on one side; broad smooth panels rise off the parting and fall over the shoulders.
+    const long = style === "long", part = -13;
+    for (const layer of [0, 1]) for (const s of [-1, 1]) for (let i = 0; i < 12; i++) {
+      const u = i / 11, front = Math.max(0, 1 - u * 3), az = s * mix((long ? 57 : 53) + layer * 5, 180, u), from = mix(39, 122, u);
+      const reach = s > 0 ? 40 - part : 40 + part, out = 1.1 + layer * 0.45, puff = (s > 0 ? 1.15 : 0.75) * (1 - u * 0.6);
+      const path = [over(part, from + 4, 0.4), over(part + s * reach * 0.32, from + 4, out + 0.8 * puff), scalp(az * mix(0.62, 1, u), mix(39, 48, u), out + puff), scalp(az * mix(0.88, 1, u), mix(22, 26, u), out + 0.7 * puff)];
+      const hip = scalp(az, 2, out + 0.45 * puff), drop = long ? mix(21, 17, u) + b.rnd() * 1.2 - layer * 1.2 : 15.5, n = 7;
+      for (let k = 0; k < n; k++) {
+        const v = k / (n - 1), bow = Math.sin(v * Math.PI), tip = Math.max(0, v - 0.7) / 0.3;
+        const wide = 1 + (long ? 0.05 : 0.02) * bow - (long ? 0.1 : 0.03) * v;
+        path.push(V(hip.x * wide + (long ? s * tip * tip * 1.3 * front : 0), hip.y - 0.4 - v * drop, hip.z * mix(1, 0.9, v) + (long ? 2.6 : 0.6) * v * front));
+      }
+      b.add({ path, r: mix(2.3, 2.75, Math.min(1, u * 3)) + b.rnd() * 0.12, flat: mix(0.42, 0.32, u), taper: long ? mix(0.42, 0.85, Math.min(1, u * 2.5)) : 1, blunt: !long, tone: (layer ? 1 : 0.82) + b.rnd() * 0.05, loose: long ? 1 : 0.6 }, 84, 14);
+    }
+  } else if (style === "bun") {
+    // Pulled back tight into a knot at the crown, with one strand that got away.
+    for (let i = 0; i < 13; i++) {
+      const side = mix(-62, 62, i / 12), e = Math.abs(side) / 62;
+      b.add({ path: [over(side, 35 + e * 6, 0.1), over(side, 43 + e * 3, 1.0), over(side * 0.82, 66, 1.9), over(side * 0.45, 88, 1.8), over(side * 0.1, 100, 1.3)], r: 1.55, flat: 0.66, taper: 0.6, tone: 0.95 + b.rnd() * 0.06 }, 26, 14);
+    }
+    for (let i = 0; i < 12; i++) {
+      const az = mix(-150, 150, i / 11);
+      if (Math.abs(az) < 62) continue;
+      b.add({ path: [scalp(az, 24, 0.2), scalp(az, 42, 0.9), scalp(az, 62, 1.2), over(0, 108, 1.2)], r: 1.9, flat: 0.5, taper: 0.5, tone: 0.92 }, 20, 12);
+    }
+    // The knot: strands wrapped side by side over a ball, with one turn round its foot.
+    const knot = over(6, 90, 3.3), up = knot.clone().sub(SKULL_C).normalize().add(V(0.12, 0, -0.1)).normalize(), x = V(1, 0, 0.35).addScaledVector(up, -up.x).normalize(), y = up.clone().cross(x);
+    for (let k = 0; k < 5; k++) {
+      const w = (k - 2) * 0.88, q = Math.sqrt(2.75 ** 2 - w * w) - 0.75, path: THREE.Vector3[] = [];
+      for (let j = 0; j <= 8; j++) { const a = mix(-0.75, Math.PI + 0.75, j / 8); path.push(knot.clone().addScaledVector(x, w * (1 - 0.25 * Math.max(0, -Math.sin(a)))).addScaledVector(y, Math.cos(a) * q).addScaledVector(up, Math.sin(a) * q)); }
+      b.add({ path, r: 0.98, flat: 0.85, taper: 1, tone: 0.98 + b.rnd() * 0.05, centre: knot }, 30, 14);
+    }
+    const ring: THREE.Vector3[] = [];
+    for (let j = 0; j <= 14; j++) { const a = (j / 14) * Math.PI * 2.1; ring.push(knot.clone().addScaledVector(x, Math.cos(a) * 1.75).addScaledVector(y, Math.sin(a) * 1.75).addScaledVector(up, -1.75)); }
+    b.add({ path: ring, r: 0.75, flat: 0.8, taper: 1, tone: 0.85 }, 40, 12);
+    b.add({ path: [over(8, 56, 1.4), over(14, 41, 3.1), over(21, 28, 2.7), over(25, 17, 1.3), over(23, 8, 0.8)], r: 0.95, flat: 0.6, taper: 0.22, tone: 1.05, loose: 0.25 }, 26, 12);
   } else {
     // Combed back from a high forehead, close to the head
     for (let i = 0; i < 15; i++) {
