@@ -58,7 +58,7 @@ type Engine = {
 };
 
 const engines: Engine[] = [
-  { id: 1, name: "Engine 1", tone: "primary", description: "Details on the way." },
+  { id: 1, name: "Engine 1", tone: "primary", description: "A daily idea-to-post workflow.", path: "/engines/1" },
   { id: 2, name: "Engine 2", tone: "success", description: "Details on the way." },
   { id: 3, name: "Engine 3", tone: "danger", description: "Details on the way." },
 ];
@@ -340,6 +340,7 @@ function EngineCard({ engine }: { engine: Engine }) {
   return engine.path ? (
     <Link
       href={engine.path}
+      prefetch={false}
       className={`${base} shadow-pop transition-transform duration-150 hover:-translate-y-1 hover:shadow-pop-lg active:translate-y-0.5 active:shadow-pop-sm`}
     >
       {body}
