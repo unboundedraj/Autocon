@@ -22,9 +22,8 @@ function solid(p0) {
   d = smin(d, ellipsoid(p, [4.0, -3.6, 4.0], [3.9, 3.4, 3.6]), 3.0); // cheeks
   d = smin(d, ellipsoid(p, [0, -8.2, 4.6], [4.0, 2.4, 2.8]), 3.6); // chin
   d = smax(d, (-10.75 - p[1]) * 0.86 + (5.2 - p[2]) * 0.5, 1.5); // the jaw's edge, rising from the chin to the ear
-  d = smin(d, cone(p, [0, 2.6, 7.3], [0, -0.7, 8.7], 0.7, 1.05), 1.7); // nose
-  d = smin(d, ellipsoid(p, [0, -1.15, 9.2], [1.35, 1.12, 1.35]), 0.7);
-  d = smin(d, ellipsoid(p, [1.15, -1.45, 8.5], [0.85, 0.75, 0.95]), 0.6);
+  d = smin(d, cone(p, [0, 1.6, 7.0], [0, -0.7, 8.4], 0.6, 1.0), 2.4); // nose: a soft button, barely any bridge
+  d = smin(d, ellipsoid(p, [0, -1.15, 9.2], [1.5, 1.22, 1.35]), 1.0);
   d = smin(d, ear(p), 0.7);
   return smax(d, -ellipsoid(p, EYE, EYE_R), 0.3);
 }
@@ -32,7 +31,7 @@ const rho = (x, y, a = A, b = B) => Math.hypot(x / a, (y - MY) / b);
 /** Signed distance to the mouth's outline, seen from the front. */
 const outline = (x, y) => { const k0 = rho(x, y), k1 = Math.hypot(x / A ** 2, (y - MY) / B ** 2); return k1 < 1e-6 ? -B : (k0 * (k0 - 1)) / k1; };
 const cavity = (p) => { const e = outline(p[0], p[1]), z = 3.6 - p[2]; return Math.hypot(Math.max(e, 0), Math.max(z, 0)) + Math.min(Math.max(e, z), 0); };
-const lips = (p) => { const e = outline(p[0], p[1]); return Math.hypot(e - 0.32, solid(p) * (p[1] > MY ? 1.15 : 1.0)) - (p[1] > MY ? 0.36 : 0.42); };
+const lips = (p) => { const e = outline(p[0], p[1]); return Math.hypot(e - 0.31, solid(p) * (p[1] > MY ? 1.15 : 1.0)) - (p[1] > MY ? 0.34 : 0.39); };
 const head = (p) => {
   let d = solid(p);
   if (p[2] > 2) {
@@ -106,7 +105,7 @@ const zone = ajar.map((p) => {
   const n = grad(solid, p);
   let ao = 0, w = 1;
   for (let k = 1; k <= 5; k++) { const h = k * 0.55; ao += w * (h - solid(add(p, n, h))); w *= 0.62; }
-  const lip = p[2] > 3 ? step(0.86, 0.6, e) * (1 - inside) : 0;
+  const lip = p[2] > 3 ? step(0.84, 0.58, e) * (1 - inside) : 0;
   return [inside, lip, clamp(1 - ao * 0.3, 0.35, 1), clamp(step(8.7, 9.4, Math.abs(p[0])) * step(4.2, 3.2, Math.abs(p[1] - 0.7)))];
 });
 writeGlb("person", neutral, tris, {

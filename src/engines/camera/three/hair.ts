@@ -84,11 +84,11 @@ export class LockBuilder {
   }
 }
 
-export type HairStyle = "quiff" | "waves" | "curls" | "afro" | "bob" | "combed" | "bun" | "long" | "straight" | "cropped";
+export type HairStyle = "quiff" | "waves" | "curls" | "afro" | "bob" | "combed" | "bun" | "long" | "straight" | "sleek" | "braids" | "ponytail" | "swept" | "cropped";
 
 export function hairLocks(style: HairStyle): THREE.BufferGeometry {
   if (style === "cropped") return new THREE.BufferGeometry(); // only the short growth on the head itself
-  const b = new LockBuilder({ quiff: 11, waves: 5, curls: 23, afro: 31, bob: 8, combed: 17, bun: 41, long: 13, straight: 29, cropped: 1 }[style]);
+  const b = new LockBuilder({ quiff: 11, waves: 5, curls: 23, afro: 31, bob: 8, combed: 17, bun: 41, long: 13, straight: 29, sleek: 37, braids: 3, ponytail: 19, swept: 7, cropped: 1 }[style]);
   const mix = THREE.MathUtils.lerp;
   if (style === "quiff") {
     // Thick locks from the hairline back, each sweeping up and over to one side and lying on the next.
@@ -138,21 +138,67 @@ export function hairLocks(style: HairStyle): THREE.BufferGeometry {
       if (!f) { const e = path[path.length - 1]; path.push(V(e.x * 1.02, e.y - 3.4, e.z * 1.0), V(e.x * 0.96, e.y - 6.4 + b.rnd() * 0.15, e.z * 0.95)); }
       b.add({ path, r: f ? 1.7 : 1.95, flat: 0.34, taper: f ? 0.92 : 0.8, tone: (layer ? 1 : 0.85) + b.rnd() * 0.04, loose: f ? 0.05 : 0.55 }, 26, 10);
     }
-  } else if (style === "long" || style === "straight") {
+  } else if (style === "long" || style === "straight" || style === "sleek") {
     // Parted on one side; broad smooth panels rise off the parting and fall over the shoulders.
-    const long = style === "long", part = -13;
+    const long = style === "long", sleek = style === "sleek", part = sleek ? -3 : -13;
     for (const layer of [0, 1]) for (const s of [-1, 1]) for (let i = 0; i < 12; i++) {
-      const u = i / 11, front = Math.max(0, 1 - u * 3), az = s * mix((long ? 57 : 53) + layer * 5, 180, u), from = mix(39, 122, u);
-      const reach = s > 0 ? 40 - part : 40 + part, out = 1.1 + layer * 0.45, puff = (s > 0 ? 1.15 : 0.75) * (1 - u * 0.6);
-      const path = [over(part, from + 4, 0.4), over(part + s * reach * 0.32, from + 4, out + 0.8 * puff), scalp(az * mix(0.62, 1, u), mix(39, 48, u), out + puff), scalp(az * mix(0.88, 1, u), mix(22, 26, u), out + 0.7 * puff)];
-      const hip = scalp(az, 2, out + 0.45 * puff), drop = long ? mix(21, 17, u) + b.rnd() * 1.2 - layer * 1.2 : 15.5, n = 7;
+      const u = i / 11, front = Math.max(0, 1 - u * 3), tucked = sleek && s > 0, az = s * mix((tucked ? 97 : long ? 57 : 53) + layer * 5, 180, u), from = mix(36, 122, u); // tucked behind one ear
+      const reach = s > 0 ? 40 - part : 40 + part, out = 1.1 + layer * 0.45, puff = (tucked ? 0.55 : sleek || s < 0 ? 0.75 : 1.15) * (1 - u * 0.6);
+      const path = [over(part, from + 4, 0.4), over(part + s * reach * 0.32, from + 4, out + 0.8 * puff), scalp(az * mix(tucked ? 0.5 : 0.62, 1, u), mix(tucked ? 42 : 37, 48, u), out + puff), scalp(az * mix(tucked ? 0.84 : 0.88, 1, u), mix(tucked ? 25 : 22, 26, u), out + 0.7 * puff)];
+      const hip = scalp(az, 2, out + 0.45 * puff), drop = long ? mix(21, 17, u) + b.rnd() * 1.2 - layer * 1.2 : sleek ? 18 : 15.5, n = 7;
       for (let k = 0; k < n; k++) {
         const v = k / (n - 1), bow = Math.sin(v * Math.PI), tip = Math.max(0, v - 0.7) / 0.3;
         const wide = 1 + (long ? 0.05 : 0.02) * bow - (long ? 0.1 : 0.03) * v;
         path.push(V(hip.x * wide + (long ? s * tip * tip * 1.3 * front : 0), hip.y - 0.4 - v * drop, hip.z * mix(1, 0.9, v) + (long ? 2.6 : 0.6) * v * front));
       }
-      b.add({ path, r: mix(2.3, 2.75, Math.min(1, u * 3)) + b.rnd() * 0.12, flat: mix(0.42, 0.32, u), taper: long ? mix(0.42, 0.85, Math.min(1, u * 2.5)) : 1, blunt: !long, tone: (layer ? 1 : 0.82) + b.rnd() * 0.05, loose: long ? 1 : 0.6 }, 84, 14);
+      b.add({ path, r: mix(tucked ? 1.9 : 2.3, 2.75, Math.min(1, u * 3)) + b.rnd() * 0.12, flat: mix(0.42, 0.32, u), taper: long ? mix(0.42, 0.85, Math.min(1, u * 2.5)) : 1, blunt: !long, tone: (layer ? 1 : 0.82) + b.rnd() * 0.05, loose: long ? 1 : 0.6 }, 84, 14);
     }
+  } else if (style === "braids") {
+    // Drawn back under a cap into two plaits that fall in front of the shoulders.
+    for (const s of [-1, 1]) {
+      const spine = new THREE.CatmullRomCurve3([V(s * 9.2, -2.6, -4.2), V(s * 10.3, -5.2, -2.6), V(s * 10.7, -9, -0.6), V(s * 10.5, -13, 0.6), V(s * 10.3, -16.5, 1)]);
+      for (let i = 0; i < 6; i++) b.add({ path: [scalp(s * (84 + i * 17), 22, 0.35), scalp(s * (92 + i * 14), 2, 0.75), scalp(s * (100 + i * 8), -20, 0.7), spine.getPoint(0.04)], r: 1.45, flat: 0.55, taper: 0.7, tone: 0.92 + b.rnd() * 0.05 }, 22, 12);
+      const turns = 3.6;
+      for (let k = 0; k < 3; k++) {
+        const path: THREE.Vector3[] = [];
+        for (let j = 0; j <= 44; j++) {
+          const v = j / 44, a = v * turns * Math.PI * 2 + (k * Math.PI * 2) / 3, slim = mix(1, 0.72, v);
+          path.push(spine.getPoint(v * 0.86).add(V(Math.sin(a) * 1.12 * slim, 0, Math.sin(2 * a) * 0.58 * slim)));
+        }
+        b.add({ path, r: 1.14, flat: 0.78, taper: 0.72, tone: 1, loose: 0.7, centre: V(s * 10.4, -8, -30) }, 110, 12);
+      }
+      // Band and loose end
+      const tie = spine.getPoint(0.86), ring: THREE.Vector3[] = [];
+      for (let j = 0; j <= 10; j++) { const a = (j / 10) * Math.PI * 2.1; ring.push(tie.clone().add(V(Math.cos(a) * 0.62, 0, Math.sin(a) * 0.62))); }
+      b.add({ path: ring, r: 0.4, taper: 1, tone: 0.6, loose: 0.7 }, 24, 10);
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2, q = V(Math.cos(a), 0, Math.sin(a)); b.add({ path: [tie.clone().addScaledVector(q, 0.2), tie.clone().addScaledVector(q, 0.85).add(V(0, -1.6, 0)), tie.clone().addScaledVector(q, 0.6).add(V(s * 0.2, -3.3, 0)), tie.clone().addScaledVector(q, 0.12).add(V(s * 0.5, -4.7, 0))], r: 0.85, flat: 0.8, taper: 0.25, loose: 0.9 }, 18, 10); }
+    }
+  } else if (style === "ponytail") {
+    // Swept up off the neck to a high tail, with a parted fringe curving round the temples.
+    const knot = over(4, 112, 1.6);
+    for (let i = 0; i < 24; i++) {
+      const az = mix(-172, 172, i / 23), f = Math.max(0, Math.cos(THREE.MathUtils.degToRad(az)));
+      b.add({ path: [scalp(az, mix(-14, 49, f ** 0.7), -0.6), scalp(az * 0.99, mix(14, 56, f), 1.05), scalp(az, mix(44, 70, f), 1.5 + f * 0.8), knot.clone().add(V(Math.sin(az / 57.3) * 0.8, 0, Math.cos(az / 57.3) * 0.8))], r: 1.75, flat: 0.5, taper: 0.55, tone: 0.92 + b.rnd() * 0.06 }, 30, 12);
+    }
+    for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
+      const q = i / 3, wide = s < 0 ? 1 : 1.04;
+      b.add({ path: [over(-4 + s * 1, 46 + q * 15, 1.2), over(-4 + s * 13, 42 + q * 13, 2.6 + q * 0.3), scalp(s * (33 + q * 9) * wide, 31 + q * 8, 2.5), scalp(s * (53 + q * 9) * wide, 16 + q * 5, 2.0), scalp(s * (64 + q * 9), 0, 1.7), scalp(s * (69 + q * 9), -17 + q * 3, 1.3), scalp(s * (70 + q * 9), -30 + q * 6, 1.4)], r: 2.1, flat: 0.45, taper: 0.22, tone: 0.93 + q * 0.08, loose: 0.35 }, 56, 14);
+    }
+    const ring: THREE.Vector3[] = [], up = knot.clone().sub(SKULL_C).normalize(), x = V(1, 0, 0), y = up.clone().cross(x);
+    for (let j = 0; j <= 12; j++) { const a = (j / 12) * Math.PI * 2.1; ring.push(knot.clone().addScaledVector(up, 0.5).addScaledVector(x, Math.cos(a) * 1.5).addScaledVector(y, Math.sin(a) * 1.5)); }
+    b.add({ path: ring, r: 0.65, taper: 1, tone: 0.75 }, 32, 10);
+    for (let i = 0; i < 13; i++) {
+      // The tail arches up, then falls behind one shoulder and flicks out.
+      const a = i * 2.4, w = Math.sqrt(i / 13), ox = Math.cos(a) * w, oz = Math.sin(a) * w, at = (px: number, py: number, pz: number, k: number) => V(px + ox * k, py + oz * k * 0.45, pz + oz * k);
+      b.add({ path: [knot.clone().add(V(ox * 0.6, 0, oz * 0.6)), at(3.2, 18.2, -8.5, 1.9), at(8.8, 16.4, -10, 2.6), at(12.6, 9.5, -9.6, 3.0), at(13.4, 1, -8.4, 3.2), at(12.6, -7, -7, 2.9), at(12.8, -12.5, -6, 1.9), at(15.6, -16 + b.rnd() * 0.8, -5.2, 0.8)], r: 2.15, flat: 0.72, taper: 0.4, tone: 0.97 + b.rnd() * 0.07, loose: 1 }, 60, 14);
+    }
+  } else if (style === "swept") {
+    // Short back and sides; broad smooth waves combed up off the forehead and back.
+    for (let i = 0; i < 10; i++) {
+      const side = mix(-48, 42, i / 9), e = Math.abs(side) / 48, tall = 1 - e * e * 0.55;
+      b.add({ path: [over(side - 2, 33 + e * 6, 0.1), over(side - 3, 37 + e * 5, 1.9 * tall), over(side + 1, 49, 3.9 * tall), over(side + 9, 70, 3.5 * tall), over(side + 13, 98, 2.2), over(side + 9, 132, 0.8)], r: 2.25, flat: 0.5, taper: 0.7, tone: 0.98 + b.rnd() * 0.03 }, 48, 20);
+    }
+    for (const s of [-1, 1]) for (let i = 0; i < 6; i++) b.add({ path: [scalp(s * (64 + i * 20), 25, 0.2), scalp(s * (72 + i * 20), 38, 0.9), scalp(s * (86 + i * 17), 58, 1.2)], r: 1.8, flat: 0.45, taper: 0.7, tone: 0.9 }, 20, 12);
   } else if (style === "bun") {
     // Pulled back tight into a knot at the crown, with one strand that got away.
     for (let i = 0; i < 13; i++) {

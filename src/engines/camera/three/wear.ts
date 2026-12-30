@@ -19,7 +19,7 @@ function sheet(pts: THREE.Vector3[], cols: number, colours?: number[]) {
 const fabric = (colour: string) => new THREE.MeshPhysicalMaterial({ color: colour, vertexColors: true, roughness: 0.82, sheen: 0.5, sheenRoughness: 0.5, sheenColor: new THREE.Color(colour).lerp(new THREE.Color("#ffffff"), 0.35), side: THREE.DoubleSide });
 
 /** Six-panel cap with a curved brim and an embroidered lightning bolt. */
-export function baseballCap(colour: string, badge: string) {
+export function baseballCap(colour: string, badge?: string) {
   const g = new THREE.Group(), mat = fabric(colour), U = 180, H = 34;
   // Lower edge: above the brows in front, just over the ears, low at the back.
   const edge = (az: number) => lerp(lerp(24, 8, smoothstep(Math.abs(az), 25, 90)), -8, smoothstep(Math.abs(az), 90, 170));
@@ -52,6 +52,7 @@ export function baseballCap(colour: string, badge: string) {
   }
   g.add(new THREE.Mesh(sheet(brim, B + 1, btone), mat));
 
+  if (badge) {
   const bolt = new THREE.Shape([[0.55, 2.0], [-1.3, -0.35], [-0.15, -0.35], [-0.6, -2.0], [1.3, 0.45], [0.12, 0.45]].map(([x, y]) => new THREE.Vector2(x, y)));
   const mark = new THREE.Mesh(new THREE.ExtrudeGeometry(bolt, { depth: 0.2, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.12, bevelSegments: 3 }), new THREE.MeshPhysicalMaterial({ color: badge, roughness: 0.6 }));
   const el = 41, k = (el - edge(0)) / (90 - edge(0)), at = scalp(0, el, lift(0, k) - 0.12);
@@ -59,6 +60,7 @@ export function baseballCap(colour: string, badge: string) {
   mark.position.copy(at);
   mark.lookAt(at.clone().add(scalp(0, el, lift(0, k) + 1).sub(scalp(0, el, lift(0, k)))));
   g.add(mark);
+  }
   // Worn a touch to one side
   const turned = new THREE.Group(), pivot = new THREE.Group();
   g.position.copy(SKULL_C).negate();

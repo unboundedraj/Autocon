@@ -34,12 +34,14 @@ type Look = {
   blush?: number;
   /** Colour of a cloth face mask. */
   mask?: string;
-  cap?: { colour: string; badge: string };
+  cap?: { colour: string; badge?: string };
   /** Pokes the tongue out when the mouth opens. */
   cheeky?: boolean;
   /** Expression worn at rest, by ARKit name. */
   rest?: Record<string, number>;
-  hoops?: boolean;
+  hoops?: { colour: string; size: number; tube: number };
+  /** Colour of stud earrings. */
+  studs?: string;
   /** Identity shapes of the shared head, 0..1. */
   shape: Record<string, number>;
 };
@@ -54,20 +56,24 @@ const CAST: Record<string, Look> = {
   kabir: { skin: "#d9a27c", flush: "#c9604a", lips: "#b8705c", hair: "#1c1917", gloss: "#6b625c", style: "quiff", fade: true, beard: "full", brows: { thick: 0.58 }, eyes: BROWN, shape: { idJawWide: 0.6, idNoseBig: 0.35 } },
   zoya: { skin: "#c98c64", flush: "#c4523f", lips: "#b0434a", hair: "#3b1f16", gloss: "#b06a48", style: "waves", brows: { thick: 0.42 }, eyes: HAZEL, lashes: true, shape: { idJawSlim: 0.9, idNoseSmall: 0.6, idLipsFull: 0.8 } },
   theo: { skin: "#f0c3a2", flush: "#e0705a", lips: "#c97f6e", hair: "#a8451c", gloss: "#f09a5c", style: "curls", brows: { colour: "#8a3a18", thick: 0.46 }, eyes: BLUE, freckles: 1, glasses: { colour: "#20242c", round: true }, shape: { idCheeksFull: 0.4, idNoseSmall: 0.2 } },
-  amara: { skin: "#7a4a30", flush: "#93392b", lips: "#8f3f3b", hair: "#191312", gloss: "#5e4640", style: "afro", brows: { thick: 0.44 }, eyes: BROWN, lashes: true, hoops: true, shape: { idNoseWide: 0.6, idLipsFull: 1, idJawSlim: 0.4 } },
+  amara: { skin: "#7a4a30", flush: "#93392b", lips: "#8f3f3b", hair: "#191312", gloss: "#5e4640", style: "afro", brows: { thick: 0.44 }, eyes: BROWN, lashes: true, hoops: { colour: "#e2b04a", size: 1.5, tube: 0.17 }, shape: { idNoseWide: 0.6, idLipsFull: 1, idJawSlim: 0.4 } },
   hana: { skin: "#eec09b", flush: "#e2735f", lips: "#cf5d5f", hair: "#17151b", gloss: "#6f6a86", style: "bob", brows: { thick: 0.38 }, eyes: BROWN, lashes: true, shape: { idNoseSmall: 0.9, idJawSlim: 0.6, idCheeksFull: 0.3 } },
   gus: { skin: "#e8b595", flush: "#d8604e", lips: "#b87465", hair: "#c9c6c2", gloss: "#ffffff", style: "combed", beard: "moustache", brows: { colour: "#b9b5b0", thick: 0.7 }, eyes: GREEN, glasses: { colour: "#8a6a3a", round: false }, shape: { idNoseBig: 1, idJawWide: 1, idCheeksFull: 0.8 } },
   dev: { skin: "#dfab85", flush: "#c9604a", lips: "#b8705c", hair: "#1a1817", gloss: "#5f5954", style: "bun", fade: true, beard: "full", brows: { thick: 0.5 }, eyes: BROWN, glasses: { colour: "#26282b", round: false, thick: 0.46 }, mask: "#a4a6aa", shape: { idJawWide: 0.3 } },
   mina: { skin: "#eebf98", flush: "#e8766a", lips: "#cf6a63", hair: "#1f1a18", gloss: "#9a857a", style: "long", brows: { thick: 0.4 }, eyes: DARK, lashes: true, blush: 1.7, rest: { mouthSmileLeft: 0.3, mouthSmileRight: 0.28 }, shape: { idNoseSmall: 0.8, idJawSlim: 0.7, idLipsFull: 0.1 } },
   freya: { skin: "#f4cdb2", flush: "#e27f6c", lips: "#d08a7c", hair: "#a98549", gloss: "#f2d79a", style: "straight", brows: { colour: "#94733f", thick: 0.36 }, eyes: BLUE, lashes: true, freckles: 2, rest: { mouthSmileLeft: 0.5, mouthSmileRight: 0.42 }, shape: { idNoseBig: 0.3, idCheeksFull: 0.1, idJawSlim: 0.3 } },
   milo: { skin: "#c98f68", flush: "#bd5743", lips: "#b06a58", hair: "#2a1d17", gloss: "#6e5648", style: "cropped", brows: { thick: 0.42 }, eyes: BROWN, glasses: { colour: "#202226", round: true, thick: 0.22 }, cap: { colour: "#17181b", badge: "#f4f4f2" }, cheeky: true, rest: { mouthSmileLeft: 0.6, mouthSmileRight: 0.45 }, shape: { idNoseBig: 0.2, idCheeksFull: 0.15 } },
+  tara: { skin: "#cf9468", flush: "#c8604a", lips: "#b9695a", hair: "#4a3024", gloss: "#a07a62", style: "braids", brows: { colour: "#33211a", thick: 0.4 }, eyes: HAZEL, lashes: true, hoops: { colour: "#d9dbe0", size: 2.0, tube: 0.09 }, cap: { colour: "#d8606c" }, rest: { mouthSmileLeft: 0.8, mouthSmileRight: 0.74 }, shape: { idNoseSmall: 0.3, idLipsFull: 0.3 } },
+  isla: { skin: "#f0c09c", flush: "#e5786c", lips: "#d2588a", hair: "#4b3126", gloss: "#a98066", style: "ponytail", brows: { thick: 0.4 }, eyes: HAZEL, lashes: true, blush: 1.3, rest: { mouthSmileLeft: 0.74, mouthSmileRight: 0.8 }, shape: { idNoseSmall: 0.4, idJawSlim: 0.3 } },
+  leo: { skin: "#f2c6a6", flush: "#e0806c", lips: "#cf8a78", hair: "#3c241b", gloss: "#a5745a", style: "swept", fade: true, brows: { thick: 0.52 }, eyes: BROWN, glasses: { colour: "#34383d", round: false, thick: 0.42 }, studs: "#c9ccd2", rest: { browOuterUpLeft: 0.4, mouthFrownRight: 0.15 }, shape: { idNoseSmall: 0.1 } },
+  nora: { skin: "#d9a37a", flush: "#cf6d58", lips: "#c0727a", hair: "#38241c", gloss: "#94705c", style: "sleek", brows: { thick: 0.42 }, eyes: DARK, lashes: true, hoops: { colour: "#e2b04a", size: 1.9, tube: 0.2 }, rest: { mouthSmileLeft: 0.42, mouthSmileRight: 0.2 }, shape: { idNoseSmall: 0.5, idLipsFull: 0.3, idJawSlim: 0.4 } },
 };
 
 // ------------------------------------------------------------------ where hair grows
 
 /** Height of the skin above or below the hairline, in cm: positive is under hair. */
 function hairline(x: number, y: number, z: number, look: Look) {
-  const ax = Math.abs(x), high = { combed: 1.7, quiff: 1.2, curls: 1.1, afro: 1.1, waves: 0.3, bob: 0, bun: 1.4, long: 0.5, straight: 0.6, cropped: 0.6 }[look.style];
+  const ax = Math.abs(x), high = { combed: 1.7, quiff: 1.2, curls: 1.1, afro: 1.1, waves: 0.3, bob: 0, bun: 1.4, long: 0.5, straight: 0.6, cropped: 0.6, sleek: 0.8, braids: 0.8, ponytail: 0.5, swept: 1.2 }[look.style];
   const front = 8.9 + high - 0.052 * ax * ax * (1 - high * 0.12);
   const sides = look.fade ? 5.6 : 0.8, nape = look.fade ? 3.5 : -5.2;
   const t = smoothstep(-z, -3.2, 1.2), u = smoothstep(-z, 2.5, 6);
@@ -90,7 +96,7 @@ function beardline(x: number, y: number, z: number, lip: number, kind: NonNullab
 // ------------------------------------------------------------------ materials
 
 function skinMaterial(look: Look, u: Record<string, THREE.IUniform>) {
-  const m = new THREE.MeshPhysicalMaterial({ roughness: 0.5, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color("#ffd8c4"), specularIntensity: 0.7 });
+  const m = new THREE.MeshPhysicalMaterial({ roughness: 0.56, sheen: 0.2, sheenRoughness: 0.6, sheenColor: new THREE.Color("#ffd8c4"), specularIntensity: 0.55 });
   const c = (v: string) => ({ value: new THREE.Color(v) });
   const own = { ...u, uSkin: c(look.skin), uFlush: c(look.flush), uLips: c(look.lips), uHair: c(look.hair), uFade: { value: look.fade ? 1 : 0 }, uFreckles: { value: look.freckles ?? 0 }, uBlush: { value: look.blush ?? 1 } };
   m.onBeforeCompile = (s) => {
@@ -110,7 +116,7 @@ gIn = smoothstep(0.35, 0.65, vZone.x);
 gLip = smoothstep(0.3, 0.7, vZone.y) * (1.0 - gIn);
 vec3 a = vec3(abs(vRest.x), vRest.yz);
 float warm = 0.34 * uBlush * smoothstep(3.6, 0.6, length((a - vec3(5.6, -1.9, 6.6)) * vec3(1.0, 1.2, 0.7)));
-warm += 0.30 * smoothstep(2.4, 0.4, length((a - vec3(0.0, -1.2, 9.8)) * vec3(0.9, 1.1, 0.7))) + 0.30 * vZone.w;
+warm += 0.16 * smoothstep(3.0, 0.2, length((a - vec3(0.0, -1.2, 9.8)) * vec3(0.9, 1.1, 0.7))) + 0.30 * vZone.w;
 vec3 col = mix(uSkin, uFlush, warm);
 float dots = smoothstep(0.24, 0.12, cell(mat2(0.83, 0.56, -0.56, 0.83) * vRest.xy * 1.35) / (0.6 + 0.4 * uFreckles)) * smoothstep(3.4, 1.2, length((a - vec3(3.6, -0.7, 7.6)) * vec3(0.8, 1.5, 0.5)));
 col = mix(col, uFlush * 0.55, dots * min(0.8, 0.45 * uFreckles));
@@ -118,7 +124,7 @@ col = mix(col, uFlush * 0.55, dots * min(0.8, 0.45 * uFreckles));
 float fade = uFade * smoothstep(1.6, -0.6, vRest.z) * smoothstep(-0.5, 6.0, vRest.y + max(0.0, -vRest.z - 4.0) * 0.4) * smoothstep(6.2, 7.6, a.x + max(0.0, -vRest.z) * 0.6) * (1.0 - vZone.w);
 col = mix(col, uHair * 1.15, fade * 0.86);
 col = mix(col, uLips, gLip * 0.85);
-col *= vZone.z * (1.0 - 0.42 * vShade);
+col *= mix(1.0, vZone.z, 0.4) * (1.0 - 0.42 * vShade);
 diffuseColor.rgb = mix(col, vec3(0.10, 0.012, 0.014), gIn);`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = mix(mix(roughness, 0.42, gLip), 0.9, gIn);")
       .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\nmaterial.sheenColor *= 1.0 - gIn;\nmaterial.specularColor *= 1.0 - gIn;")
@@ -134,7 +140,7 @@ reflectedLight.indirectSpecular *= 1.0 - gIn;`);
 
 /** Hair, for locks and for the parts that grow straight off the head (`shell`). */
 function hairMaterial(look: Look, u: Record<string, THREE.IUniform>, shell: boolean) {
-  const m = new THREE.MeshPhysicalMaterial({ color: look.hair, roughness: 0.5, specularColor: new THREE.Color(look.gloss), specularIntensity: 1, sheen: 0.35, sheenRoughness: 0.4, sheenColor: new THREE.Color(look.gloss) });
+  const m = new THREE.MeshPhysicalMaterial({ color: look.hair, roughness: 0.5, specularColor: new THREE.Color(look.gloss), specularIntensity: 1, sheen: shell ? 0.08 : 0.35, sheenRoughness: 0.4, sheenColor: new THREE.Color(look.gloss) });
   if (!shell) { m.anisotropy = 0.55; m.anisotropyRotation = Math.PI / 2; }
   m.customProgramCacheKey = () => `hair ${shell}`;
   m.onBeforeCompile = (s) => {
@@ -216,7 +222,12 @@ function person(look: Look): Avatar {
     const eu = { uLight: { value: new THREE.Vector3() }, uLid: { value: 0.7 }, uGlint: { value: new THREE.Vector3(0, 0, 1) }, uPupil: { value: 0.42 }, uGaze: { value: new THREE.Matrix3() } };
     const ball = new THREE.Mesh(new THREE.SphereGeometry(EYE_R, 56, 40), eyeMaterial(eu, { ...look.eyes, white: [0.84, 0.83, 0.82], size: 0.6, glint: 0.982 }));
     const lid = (up: boolean) => {
-      const m = new THREE.Mesh(lidGeometry(up, EYE_R, look.skin, up ? "#1d1311" : new THREE.Color(look.skin).lerp(new THREE.Color(look.flush), 0.45).multiplyScalar(0.72).getStyle()), new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide }));
+      const m = new THREE.Mesh(lidGeometry(up, EYE_R, look.skin, up ? "#1d1311" : new THREE.Color(look.skin).lerp(new THREE.Color(look.flush), 0.25).multiplyScalar(0.9).getStyle()), new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide }));
+      if (!up) {
+        // Light the lower lid like the cheek it runs into, so it doesn't read as a bag under the eye.
+        const n = m.geometry.getAttribute("normal"), v = new THREE.Vector3(), face = new THREE.Vector3(side * 0.2, 0.75, 0.75).normalize() /* the lid itself is tilted down */;
+        for (let i = 0; i < n.count; i++) { v.fromBufferAttribute(n, i).lerp(face, 0.88).normalize(); n.setXYZ(i, v.x, v.y, v.z); }
+      }
       return m;
     };
     const up = lid(true), low = lid(false);
@@ -360,10 +371,15 @@ function person(look: Look): Avatar {
       root.add(worn.group);
     }
     if (look.hoops) for (const s of [1, -1]) {
-      const h = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.17, 16, 56), new THREE.MeshPhysicalMaterial({ color: "#e2b04a", metalness: 1, roughness: 0.22 }));
-      h.position.set(s * 10.2, -3.4, -1.7);
+      const h = new THREE.Mesh(new THREE.TorusGeometry(look.hoops.size, look.hoops.tube, 16, 64), new THREE.MeshPhysicalMaterial({ color: look.hoops.colour, metalness: 1, roughness: 0.22 }));
+      h.position.set(s * (look.style === "braids" ? 10.9 : 10.2), -1.9 - look.hoops.size, look.style === "braids" ? -0.2 : -1.7);
       h.rotation.y = 0.5 * s;
       root.add(h);
+    }
+    if (look.studs) for (const s of [1, -1]) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(0.36, 20, 14), new THREE.MeshPhysicalMaterial({ color: look.studs, metalness: 1, roughness: 0.2 }));
+      d.position.set(s * 10.45, -1.35, -1.5);
+      root.add(d);
     }
     avatar.ready = true;
   });
