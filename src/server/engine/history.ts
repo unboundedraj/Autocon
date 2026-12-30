@@ -7,7 +7,7 @@ export type Event = { text: string; year: number; background: string; sources: S
 type Feed = Record<"selected" | "events", { text?: string; year?: number; pages?: { titles?: { normalized?: string }; content_urls?: { desktop?: { page?: string } }; extract?: string }[] }[] | undefined>;
 
 const INDIA = /\b(india|indian|delhi|mumbai|bombay|calcutta|kolkata|madras|chennai|bengal|punjab|kerala|gujarat|hyderabad|bangalore|goa|mughal|maratha|gandhi|nehru|ambedkar|tagore|isro|sikh|andaman|kashmir|assam|mysore|lucknow|jaipur)\b/i;
-const GRIM = /\b(massacre\w*|genocide|murder\w*|beheaded|executed|execution|bomb(?:ing|er|s)?|suicide|rape\w*|shooting|gunm[ae]n|killing|kills?|killed|terror\w*|stabb\w*|crash\w*)\b/i;
+const GRIM = /\b(massacre\w*|genocide|murder\w*|beheaded|executed|execution|bomb\w*|suicide|rape\w*|shooting|gunm[ae]n|killing|kills?|killed|terror\w*|stabb\w*|crash\w*)\b/i;
 
 /** Wikipedia's "On this day" events for the date, the likeliest ones first. */
 export async function eventsOn(date: string, keywords: string[], signal?: AbortSignal): Promise<Event[]> {

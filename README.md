@@ -33,9 +33,13 @@ which would write them into the browser bundle.
 
 ## Layout
 
-- `src/app/` — routes (`/`, `/square-post`, `/tweet`, `/mystic-cam`, `/sign-in`), root layout, PWA manifest
+- `src/app/` — routes (`/`, `/square-post`, `/tweet`, `/mystic-cam`, `/sign-in`, `/engines/1`), root layout, PWA manifest
 - `src/views/` — the screens each route renders. Camera and editor screens load client-only.
 - `src/engines/camera/` — Mystic Cam: WebGL pipeline, filters, backgrounds, MediaPipe tracking, three.js masks
 - `src/server/` — server-only code: settings, sign-in, Groq
 - `src/app/api/` — route handlers; every one that calls Groq checks the session itself
+- `src/engines/posts/` — Engine 1's shared rules: post types, palettes, the fixed prompts, saved runs
+- `src/server/engine/` — Engine 1 on the server. Groq only searches; the server opens the pages itself, keeps the
+  passages that matter, and signs a topic only when a page really states it. Free Groq accounts have about 200k tokens
+  a day per model, so searching uses the light model and writing the main one, and each covers for the other.
 - `public/sw.js` — offline service worker (registered in production builds only); skips private pages and `/api`

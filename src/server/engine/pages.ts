@@ -29,7 +29,7 @@ const cut = (html: string, tags: string) => html.replace(new RegExp(`<(${tags})\
 
 /** The readable text of a page, one paragraph per line. */
 export function readable(html: string) {
-  let body = cut(html.replace(/<!--[\s\S]*?-->/g, " "), "script|style|noscript|svg|template|iframe|head");
+  let body = cut(html.replace(/<!--[\s\S]*?-->/g, " ").replace(/\sdata-[\w-]+=(?:"[^"]*"|'[^']*')/g, ""), "script|style|noscript|svg|template|iframe|head");
   const main = body.match(/<(article|main)\b[^>]*>[\s\S]*<\/\1>/i)?.[0];
   if (main && main.length > 2500) body = main;
   return decode(cut(body, "nav|header|footer|aside|form|button|select|figcaption")

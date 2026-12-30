@@ -37,10 +37,11 @@ export async function search(task: string, signal?: AbortSignal) {
 }
 
 /** A question answered in a fixed JSON shape. Uses the light model when the main one is out of quota. */
-export async function structured<T>(name: string, schema: object, system: string, user: string, options: { max: number; temperature?: number }, signal?: AbortSignal): Promise<{ data: T; used: number }> {
+export async function structured<T>(name: string, schema: object, system: string, user: string, options: { max: number; temperature?: number; light?: boolean }, signal?: AbortSignal): Promise<{ data: T; used: number }> {
   const ask = (extra: object) => chat([{ role: "system", content: system }, { role: "user", content: user }],
     { temperature: options.temperature ?? 0.4, max_completion_tokens: options.max, response_format: { type: "json_schema", json_schema: { name, strict: true, schema } }, timeout: 25_000, ...extra }, signal);
-  const result = await ask({ patience: 0 }).catch((e) => { if (e?.status !== 429) throw e; return ask({ model: LIGHT }); });
+  const [first, second] = options.light ? [{ model: LIGHT }, {}] : [{}, { model: LIGHT }];
+  const result = await ask({ ...first, patience: 0 }).catch((e) => { if (e?.status !== 429) throw e; return ask(second); });
   return { data: JSON.parse(result.content) as T, used: result.used };
 }
 
