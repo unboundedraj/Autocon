@@ -2,7 +2,7 @@ import "server-only";
 
 const read = (name: string) => (process.env[name] ?? "").trim();
 
-export const MIN_PASSCODE = 16;
+export const MIN_PASSCODE = 6;
 
 /** What still has to be set before anyone can sign in. Names only, never values. */
 export function signInProblems(): string[] {

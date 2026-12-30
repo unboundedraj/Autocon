@@ -18,7 +18,7 @@ which would write them into the browser bundle.
 | --- | --- |
 | `GROQ_API_KEY` | Tweet generator and Engine 1 |
 | `GROQ_MODEL` | Optional Groq model override (default `openai/gpt-oss-120b`) |
-| `ENGINE_PASSCODE` | Sign-in for the private tools (at least 16 characters) |
+| `ENGINE_PASSCODE` | Sign-in for the private tools (at least 6 characters) |
 | `ENGINE_SESSION_SECRET` | Signs the session cookie (at least 32 random characters) |
 | `INFO_PAGE_NAME`, `INFO_PAGE_HANDLE`, `INFO_PAGE_X_HANDLE` | The page Engine 1 writes for |
 
