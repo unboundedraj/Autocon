@@ -11,16 +11,16 @@ cp .env.example .env   # then fill in the keys
 npm run dev            # http://localhost:3000
 ```
 
-Environment variables keep their original `VITE_*` names; `next.config.ts` passes them
-through to the browser at build time:
+All of these are read on the server only. None of them may be added to `next.config.ts`,
+which would write them into the browser bundle.
 
 | Variable | Used by |
 | --- | --- |
-| `VITE_GROQ_API_KEY` | Tweet generator |
-| `VITE_GROQ_MODEL` | Optional Groq model override (default `openai/gpt-oss-120b`) |
-
-These values end up in the client bundle. Move the API calls into a route handler
-before deploying publicly.
+| `GROQ_API_KEY` | Tweet generator and Engine 1 |
+| `GROQ_MODEL` | Optional Groq model override (default `openai/gpt-oss-120b`) |
+| `ENGINE_PASSCODE` | Sign-in for the private tools (at least 16 characters) |
+| `ENGINE_SESSION_SECRET` | Signs the session cookie (at least 32 random characters) |
+| `INFO_PAGE_NAME`, `INFO_PAGE_HANDLE`, `INFO_PAGE_X_HANDLE` | The page Engine 1 writes for |
 
 ## Scripts
 
@@ -33,7 +33,9 @@ before deploying publicly.
 
 ## Layout
 
-- `src/app/` — routes (`/`, `/square-post`, `/tweet`, `/mystic-cam`), root layout, PWA manifest
+- `src/app/` — routes (`/`, `/square-post`, `/tweet`, `/mystic-cam`, `/sign-in`), root layout, PWA manifest
 - `src/views/` — the screens each route renders. Camera and editor screens load client-only.
 - `src/engines/camera/` — Mystic Cam: WebGL pipeline, filters, backgrounds, MediaPipe tracking, three.js masks
-- `public/sw.js` — offline service worker (registered in production builds only)
+- `src/server/` — server-only code: settings, sign-in, Groq
+- `src/app/api/` — route handlers; every one that calls Groq checks the session itself
+- `public/sw.js` — offline service worker (registered in production builds only); skips private pages and `/api`

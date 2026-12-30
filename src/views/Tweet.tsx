@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import ThemeToggle from "@/components/ThemeToggle";
 import { ArrowLeft, Check, Copy, Loader2, RefreshCw, Send, Sparkles, Zap } from "lucide-react";
-import { generateTweet, TWEET_LIMIT } from "../api/groq";
+import { generateTweet, SignInNeeded, TWEET_LIMIT } from "../api/tweet";
 
 const MIN_WORDS = 4;
 
@@ -14,6 +14,9 @@ const examples = [
   "Most great products start as a scrappy solution to the founder's own problem.",
 ];
 
+/** Keeps the text while signing in. */
+const KEPT = "tweet-source";
+
 const countWords = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 
 export default function Tweet() {
@@ -22,9 +25,16 @@ export default function Tweet() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [signIn, setSignIn] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    const kept = sessionStorage.getItem(KEPT);
+    if (!kept) return;
+    sessionStorage.removeItem(KEPT);
+    queueMicrotask(() => setSource(kept));
+  }, []);
 
   const words = countWords(source);
   const overLimit = tweet.length > TWEET_LIMIT;
@@ -40,11 +50,15 @@ export default function Tweet() {
 
     setLoading(true);
     setError("");
+    setSignIn(false);
     setCopied(false);
     try {
       setTweet(await generateTweet(source, controller.signal));
     } catch (err) {
-      if ((err as Error).name !== "AbortError") {
+      if (err instanceof SignInNeeded) {
+        sessionStorage.setItem(KEPT, source);
+        setSignIn(true);
+      } else if ((err as Error).name !== "AbortError") {
         setError((err as Error).message || "Something went wrong. Try again.");
       }
     } finally {
@@ -153,6 +167,11 @@ export default function Tweet() {
             )}
           </button>
 
+          {signIn && (
+            <p role="alert" className="mt-4 rounded-xl border-[3px] border-warning bg-surface p-3 text-sm font-semibold">
+              Sign in to generate tweets. <Link href="/sign-in?next=/tweet" prefetch={false} className="underline underline-offset-4">Sign in</Link>. Your text will be kept.
+            </p>
+          )}
           {error && (
             <p role="alert" className="mt-4 rounded-xl border-[3px] border-danger bg-surface p-3 text-sm font-semibold text-danger dark:text-red-400">
               {error}

@@ -1,5 +1,5 @@
 // Offline support (replaces vite-plugin-pwa's Workbox setup with the same caching rules).
-const VERSION = "v1";
+const VERSION = "v2";
 const PAGES = `pages-${VERSION}`;
 const ASSETS = `assets-${VERSION}`;
 const MEDIAPIPE = "mediapipe-v1"; // version-pinned URLs: safe to keep across releases
@@ -55,6 +55,8 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
+  // Private: always straight from the server, never saved and never served from a saved copy.
+  if (url.origin === self.location.origin && /^\/(engines|sign-in|api)(\/|$)/.test(url.pathname)) return;
 
   if (request.mode === "navigate") return event.respondWith(networkFirstPage(request));
   if (url.origin === self.location.origin && url.pathname.startsWith("/_next/static/")) {
