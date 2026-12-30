@@ -35,7 +35,7 @@ type Look = {
   /** Colour of a cloth face mask. */
   mask?: string;
   cap?: { colour: string; badge: string };
-  /** Tongue out, except while the lips are pursed. */
+  /** Pokes the tongue out when the mouth opens. */
   cheeky?: boolean;
   /** Expression worn at rest, by ARKit name. */
   rest?: Record<string, number>;
@@ -60,7 +60,7 @@ const CAST: Record<string, Look> = {
   dev: { skin: "#dfab85", flush: "#c9604a", lips: "#b8705c", hair: "#1a1817", gloss: "#5f5954", style: "bun", fade: true, beard: "full", brows: { thick: 0.5 }, eyes: BROWN, glasses: { colour: "#26282b", round: false, thick: 0.46 }, mask: "#a4a6aa", shape: { idJawWide: 0.3 } },
   mina: { skin: "#eebf98", flush: "#e8766a", lips: "#cf6a63", hair: "#1f1a18", gloss: "#9a857a", style: "long", brows: { thick: 0.4 }, eyes: DARK, lashes: true, blush: 1.7, rest: { mouthSmileLeft: 0.3, mouthSmileRight: 0.28 }, shape: { idNoseSmall: 0.8, idJawSlim: 0.7, idLipsFull: 0.1 } },
   freya: { skin: "#f4cdb2", flush: "#e27f6c", lips: "#d08a7c", hair: "#a98549", gloss: "#f2d79a", style: "straight", brows: { colour: "#94733f", thick: 0.36 }, eyes: BLUE, lashes: true, freckles: 2, rest: { mouthSmileLeft: 0.5, mouthSmileRight: 0.42 }, shape: { idNoseBig: 0.3, idCheeksFull: 0.1, idJawSlim: 0.3 } },
-  milo: { skin: "#c98f68", flush: "#bd5743", lips: "#b06a58", hair: "#2a1d17", gloss: "#6e5648", style: "cropped", brows: { thick: 0.42 }, eyes: BROWN, glasses: { colour: "#202226", round: true, thick: 0.22 }, cap: { colour: "#17181b", badge: "#f4f4f2" }, cheeky: true, rest: { mouthSmileLeft: 0.6, mouthSmileRight: 0.45, jawOpen: 0.14 }, shape: { idNoseBig: 0.2, idCheeksFull: 0.15 } },
+  milo: { skin: "#c98f68", flush: "#bd5743", lips: "#b06a58", hair: "#2a1d17", gloss: "#6e5648", style: "cropped", brows: { thick: 0.42 }, eyes: BROWN, glasses: { colour: "#202226", round: true, thick: 0.22 }, cap: { colour: "#17181b", badge: "#f4f4f2" }, cheeky: true, rest: { mouthSmileLeft: 0.6, mouthSmileRight: 0.45 }, shape: { idNoseBig: 0.2, idCheeksFull: 0.15 } },
 };
 
 // ------------------------------------------------------------------ where hair grows
@@ -245,7 +245,7 @@ function person(look: Look): Avatar {
   root.add(upper, jaw);
 
   const tongueOut = look.cheeky ? pokedTongue() : null;
-  if (tongueOut) { root.add(tongueOut.mesh); tongue.visible = lower.visible = false; }
+  if (tongueOut) root.add(tongueOut.mesh);
   if (look.mask) upper.visible = jaw.visible = false;
   let drape: THREE.Mesh | null = null;
 
@@ -261,20 +261,24 @@ function person(look: Look): Avatar {
       const open = Math.min(1, g("jawOpen") * 1.3);
       // A real grin shows teeth even with the jaw nearly shut.
       const part = Math.max(0, happy - 0.3) * 0.75 * (1 - open * 0.8);
-      const pursed = smoothstep(g("mouthPucker") + g("mouthFunnel"), 0.3, 0.7), poke = 1 - pursed;
+      const poke = tongueOut ? smoothstep(open, 0.32, 0.6) : 0;
       rig?.pose((name) => {
         const w = g(name);
         if (name.startsWith("id")) return look.shape[name] ?? 0;
         if (name === "jawOpen") return open;
         if (look.mask && name.startsWith("mouth")) return 0; // hidden, and the cloth hangs over it
-        if (name === "mouthLowerDown" && tongueOut) return Math.min(1, part * 0.5 + poke * 0.5);
+        if (name === "mouthLowerDown" && tongueOut) return Math.min(1, part * 0.7 + poke * 0.4);
         if (name === "mouthUpperUp") return Math.min(1, part + (g("mouthUpperUpLeft") + g("mouthUpperUpRight")) * 0.4);
         if (name === "mouthLowerDown") return Math.min(1, part * 0.7 + (g("mouthLowerDownLeft") + g("mouthLowerDownRight")) * 0.4);
         if (name.startsWith("browDown")) return Math.max(0, w - (name.endsWith("Left") ? smile.Left : smile.Right) * 0.7);
         return w;
       });
       jaw.position.y = -2.5 * open - 0.35 * part;
-      tongueOut?.set(poke, -5.35 - 3.1 * open - 0.95 * Math.min(1, part * 0.5 + poke * 0.5));
+      if (tongueOut) {
+        tongueOut.mesh.visible = poke > 0.03;
+        tongue.visible = lower.visible = !tongueOut.mesh.visible;
+      }
+      tongueOut?.set(poke, -5.35 - 3.1 * open - 0.95 * Math.min(1, part * 0.7 + poke * 0.4));
       if (drape) drape.morphTargetInfluences![0] = open;
       upper.position.y = 0.45 * (1 - Math.min(1, part * 3 + open * 4)); // tucked up behind closed lips
       u.uKey.value.copy(ctx.light).normalize();

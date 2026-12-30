@@ -105,11 +105,11 @@ export function hairLocks(style: HairStyle): THREE.BufferGeometry {
   } else if (style === "waves") {
     // From a side parting, sweeping off the forehead and down past the shoulders.
     for (const layer of [0, 1]) for (const s of [-1, 1]) for (let i = 0; i < 12; i++) {
-      const u = i / 11, az = s * mix(46 + layer * 7, 178, u), ph = i * 0.55 + (s > 0 ? 1 : 0) + layer * 0.5, wave = 0.62 + b.rnd() * 0.1;
+      const u = i / 11, az = s * mix(53 + layer * 6, 178, u), ph = i * 0.55 + (s > 0 ? 1 : 0) + layer * 0.5, wave = 0.62 + b.rnd() * 0.1;
       const from = mix(37, 118, u), path = [over(9, from + 4, 0.5), over(9 + s * 17, from + 3, 1.0 + layer * 0.45), over(9 + s * 38, mix(33, 118, u), 1.15 + layer * 0.55)];
       path.push(scalp(az * 0.99, 22, 1.2 + layer * 0.6));
       const hip = scalp(az, 2, 1.2 + layer * 0.65);
-      for (let k = 0; k < 8; k++) path.push(V(hip.x * (1 - 0.012 * k) + Math.cos(ph + k * 1.25) * wave * 0.55, hip.y - 0.4 - k * 2.6, hip.z * mix(1, 0.86, k / 7) + Math.sin(ph + k * 1.25) * wave * 0.8));
+      for (let k = 0; k < 8; k++) path.push(V(hip.x * (1.03 + 0.05 * Math.sin((k / 7) * Math.PI) - 0.014 * k) + Math.cos(ph + k * 1.25) * wave * 0.55, hip.y - 0.4 - k * 2.6, hip.z * mix(1, 0.86, k / 7) + Math.sin(ph + k * 1.25) * wave * 0.8));
       b.add({ path, r: 2.05 + b.rnd() * 0.15, flat: 0.42, taper: 0.62, tone: (layer ? 1 : 0.84) + b.rnd() * 0.05, loose: 1 }, 40, 12);
     }
   } else if (style === "curls" || style === "afro") {

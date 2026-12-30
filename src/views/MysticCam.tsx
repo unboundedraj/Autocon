@@ -1115,11 +1115,10 @@ export default function MysticCam() {
             />
           </div>
 
-          {hasOptions && (
-            <button type="button" onClick={() => setOptions((o) => !o)} aria-expanded={options} aria-label={`${current.label} options`} title="Options" className={`grid size-8 shrink-0 place-items-center rounded-md ${options ? "bg-surface/20" : "hover:bg-surface/10"}`}>
-              <SlidersHorizontal aria-hidden className="size-4" />
-            </button>
-          )}
+          {/* Keeps its place when there is nothing to adjust, so the bar never shifts. */}
+          <button type="button" disabled={!hasOptions} onClick={() => setOptions((o) => !o)} aria-expanded={hasOptions && options} aria-label={`${current.label} options`} title={hasOptions ? "Options" : "No options for this one"} className={`grid size-8 shrink-0 place-items-center rounded-md disabled:opacity-30 ${hasOptions && options ? "bg-surface/20" : "enabled:hover:bg-surface/10"}`}>
+            <SlidersHorizontal aria-hidden className="size-4" />
+          </button>
           <button
             type="button"
             onClick={onShutterClick}

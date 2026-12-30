@@ -15,11 +15,13 @@ const ear = (p) => {
   return smax(lobe, -ellipsoid(q, [0.95, 0.25, 0.35], [0.75, 1.75, 1.05]), 0.5); // hollowed
 };
 function solid(p0) {
-  const p = [Math.abs(p0[0]), p0[1], p0[2]];
+  // The face narrows evenly from the cheekbones to the chin.
+  const p = [Math.abs(p0[0]) / (1 - 0.12 * step(-3, -11, p0[1])), p0[1], p0[2]];
   let d = ellipsoid(p, [0, 3.7, -2.6], [10.0, 10.7, 10.7]);
-  d = smin(d, ellipsoid(p, [0, -4.4, 0.7], [7.9, 6.9, 7.5]), 4.2); // jaw
-  d = smin(d, ellipsoid(p, [4.7, -2.3, 4.5], [3.5, 3.0, 3.5]), 2.6); // cheeks
-  d = smin(d, ellipsoid(p, [0, -9.0, 5.0], [2.6, 2.1, 2.5]), 2.2); // chin
+  d = smin(d, ellipsoid(p, [0, -4.3, 0.9], [8.6, 7.0, 8.0]), 4.4); // jaw
+  d = smin(d, ellipsoid(p, [4.0, -3.6, 4.0], [3.9, 3.4, 3.6]), 3.0); // cheeks
+  d = smin(d, ellipsoid(p, [0, -8.2, 4.6], [4.0, 2.4, 2.8]), 3.6); // chin
+  d = smax(d, (-10.75 - p[1]) * 0.86 + (5.2 - p[2]) * 0.5, 1.5); // the jaw's edge, rising from the chin to the ear
   d = smin(d, cone(p, [0, 2.6, 7.3], [0, -0.7, 8.7], 0.7, 1.05), 1.7); // nose
   d = smin(d, ellipsoid(p, [0, -1.15, 9.2], [1.35, 1.12, 1.35]), 0.7);
   d = smin(d, ellipsoid(p, [1.15, -1.45, 8.5], [0.85, 0.75, 0.95]), 0.6);
@@ -30,17 +32,17 @@ const rho = (x, y, a = A, b = B) => Math.hypot(x / a, (y - MY) / b);
 /** Signed distance to the mouth's outline, seen from the front. */
 const outline = (x, y) => { const k0 = rho(x, y), k1 = Math.hypot(x / A ** 2, (y - MY) / B ** 2); return k1 < 1e-6 ? -B : (k0 * (k0 - 1)) / k1; };
 const cavity = (p) => { const e = outline(p[0], p[1]), z = 3.6 - p[2]; return Math.hypot(Math.max(e, 0), Math.max(z, 0)) + Math.min(Math.max(e, z), 0); };
-const lips = (p) => { const e = outline(p[0], p[1]); return Math.hypot(e - 0.26, solid(p) * (p[1] > MY ? 1.2 : 1.0)) - (p[1] > MY ? 0.27 : 0.33); };
+const lips = (p) => { const e = outline(p[0], p[1]); return Math.hypot(e - 0.32, solid(p) * (p[1] > MY ? 1.15 : 1.0)) - (p[1] > MY ? 0.36 : 0.42); };
 const head = (p) => {
   let d = solid(p);
   if (p[2] > 2) {
-    if (rho(p[0], p[1]) < 2.2) d = smin(d, lips(p), 0.32);
+    if (rho(p[0], p[1]) < 2.2) d = smin(d, lips(p), 0.5);
     d = smax(d, -cavity(p), 0.26);
   }
   return d;
 };
 
-const { verts: ajar, tris } = mesh(head, [-12.5, -13, -14.5], [12.5, 15.5, 12], 0.4);
+const { verts: ajar, tris } = mesh(head, [-12.5, -13, -14.5], [12.5, 15.5, 12], 0.36);
 console.log(`head: ${ajar.length} vertices, ${tris.length / 3} triangles`);
 
 // ------------------------------------------------------------------ mouth
@@ -67,7 +69,7 @@ function shape(p, i, o_) {
 const neutral = ajar.map((p, i) => shape(p, i, {}));
 const to = (o) => (p, i) => sub(shape(ajar[i], i, o), p);
 const plus = (f, g) => (p, i) => add(f(p, i), g(p, i));
-const cheek = (s) => (p) => { const c = bell(p, [s * 5.6, -1.6, 6], [2.9, 2.2, 4]); return [s * 0.3 * c, 0.85 * c, 0.55 * c]; };
+const cheek = (s) => (p) => { const c = bell(p, [s * 4.9, -1.8, 6.4], [3.1, 2.5, 4.2]); return [s * 0.08 * c, 0.6 * c, 0.42 * c]; };
 const brow = (s, x, r, v) => (p) => { const b = bell(p, [s * x, 5.9, 6.6], [r, 1.5, 4]) * step(5.0, 6.2, p[1]); return v.map((n, k) => n * b * (k === 0 ? s : 1)); };
 
 const SHAPES = {
@@ -91,12 +93,12 @@ const SHAPES = {
   noseSneerRight: (p) => [0, 0.45 * bell(p, [-1.4, -1.2, 8.8], [1.1, 1.1, 2]), 0],
   // ---- people
   idJawWide: (p) => { const w = step(1, -6.5, p[1]) * step(-7, -1, p[2]); return [Math.sign(p[0]) * 0.95 * w * step(2.5, 6, Math.abs(p[0])), -0.35 * w * step(-7, -10, p[1]), 0.2 * w]; },
-  idJawSlim: (p) => { const w = step(0.5, -7, p[1]); return [-p[0] * 0.1 * w, 0, 0]; },
+  idJawSlim: (p) => { const w = step(0.5, -7, p[1]); return [-p[0] * 0.06 * w, 0, 0]; },
   idNoseBig: (p) => { const n = bell(p, [0, -1.0, 9.4], [2.4, 1.9, 2.6]); return [p[0] * 0.38 * n, -0.2 * n, 0.75 * n]; },
   idNoseSmall: (p) => { const n = bell(p, [0, -1.0, 9.4], [2.3, 1.9, 2.4]); return [-p[0] * 0.3 * n, 0.22 * n, -0.6 * n]; },
   idNoseWide: (p) => { const n = bell(p, [0, -1.4, 9], [2.6, 1.3, 2.4]); return [p[0] * 0.5 * n, 0, -0.15 * n]; },
   idLipsFull: (p, i) => { const e = outline(ajar[i][0], ajar[i][1]), w = Math.exp(-(((e - 0.3) / 0.4) ** 2)) * step(4, 6, p[2]) * step(-0.5, 0, solid(ajar[i])); return [0, Math.sign(ajar[i][1] - MY) * 0.22 * w, 0.28 * w]; },
-  idCheeksFull: (p) => { const f = (s) => bell(p, [s * 6, -3.4, 4.5], [3.2, 3, 4.5]); return [0.8 * (f(1) - f(-1)), 0, 0.5 * (f(1) + f(-1))]; },
+  idCheeksFull: (p) => { const f = (s) => bell(p, [s * 6, -4.2, 3.5], [4, 4, 5.5]); return [0.45 * (f(1) - f(-1)), 0, 0.4 * (f(1) + f(-1))]; },
 };
 
 const zone = ajar.map((p) => {
@@ -104,7 +106,7 @@ const zone = ajar.map((p) => {
   const n = grad(solid, p);
   let ao = 0, w = 1;
   for (let k = 1; k <= 5; k++) { const h = k * 0.55; ao += w * (h - solid(add(p, n, h))); w *= 0.62; }
-  const lip = p[2] > 3 ? step(0.72, 0.5, e) * (1 - inside) : 0;
+  const lip = p[2] > 3 ? step(0.86, 0.6, e) * (1 - inside) : 0;
   return [inside, lip, clamp(1 - ao * 0.3, 0.35, 1), clamp(step(8.7, 9.4, Math.abs(p[0])) * step(4.2, 3.2, Math.abs(p[1] - 0.7)))];
 });
 writeGlb("person", neutral, tris, {
